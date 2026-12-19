@@ -120,6 +120,12 @@ fun SpeakerCard(s: SpeakerStatus, vm: PartyActions, expandedByDefault: Boolean) 
             } ?: Spacer(Modifier.weight(1f))
             if (s.active && (if (direct) s.directLagMs.isNaN() else s.acousticOffsetMs.isNaN())) {
                 StatusPill("NOT CALIBRATED", Party.Amber)
+                if (!direct) TextButton(onClick = { vm.measureSpeaker(s.device.key) }) { Text("Measure") }
+            } else if (s.calibratedAtMs > 0 && (s.enabled || direct)) {
+                Text(
+                    "Synced ${ago(s.calibratedAtMs)}", style = MaterialTheme.typography.labelSmall, color = Party.Muted,
+                    modifier = Modifier.clickable(enabled = s.active && !direct, onClickLabel = "Measure again") { vm.measureSpeaker(s.device.key) },
+                )
             }
         }
 
@@ -170,6 +176,7 @@ fun SpeakerCard(s: SpeakerStatus, vm: PartyActions, expandedByDefault: Boolean) 
                     "Hear this speaker early? Add delay (+). Late? Remove delay (−).",
                     style = MaterialTheme.typography.bodySmall, color = Party.Muted,
                 )
+                ToneControls(s) { b, t -> vm.setTone(s.device.key, b, t) }
                 Details(s)
             }
         }
@@ -216,6 +223,51 @@ private fun RenameDialog(s: SpeakerStatus, onDismiss: () -> Unit, onSave: (Strin
         confirmButton = { TextButton(onClick = { onSave(text) }) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+@Composable
+private fun ToneControls(s: SpeakerStatus, onChange: (Double, Double) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Party.SurfaceHigh).padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Tone", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            if (s.bassDb != 0.0 || s.trebleDb != 0.0) TextButton(onClick = { onChange(0.0, 0.0) }) { Text("Flat") }
+        }
+        ToneSlider("Bass", s.bassDb) { onChange(it, s.trebleDb) }
+        ToneSlider("Treble", s.trebleDb) { onChange(s.bassDb, it) }
+    }
+}
+
+@Composable
+private fun ToneSlider(label: String, db: Double, onChange: (Double) -> Unit) {
+    var local by remember(db) { mutableFloatStateOf(db.toFloat()) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = Party.Muted, modifier = Modifier.widthIn(min = 52.dp))
+        Slider(
+            value = local,
+            onValueChange = { local = (it * 2).roundToInt() / 2f },
+            onValueChangeFinished = { onChange(local.toDouble()) },
+            valueRange = -12f..12f,
+            modifier = Modifier.weight(1f),
+            colors = SliderDefaults.colors(thumbColor = Party.Pink, activeTrackColor = Party.Pink),
+        )
+        Text(
+            (if (local > 0) "+" else "") + String.format(java.util.Locale.US, "%.1f dB", local),
+            style = MaterialTheme.typography.labelSmall, modifier = Modifier.widthIn(min = 58.dp).padding(start = 6.dp),
+        )
+    }
+}
+
+/** "just now", "7 min ago", "3 h ago", "2 days ago". */
+fun ago(epochMs: Long, now: Long = System.currentTimeMillis()): String {
+    val min = (now - epochMs) / 60_000
+    return when {
+        min < 1 -> "just now"
+        min < 60 -> "$min min ago"
+        min < 48 * 60 -> "${min / 60} h ago"
+        else -> "${min / (24 * 60)} days ago"
+    }
 }
 
 @Composable

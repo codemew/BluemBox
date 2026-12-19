@@ -71,6 +71,9 @@ data class SpeakerStatus(
     val jumps: Int = 0,
     val underruns: Int = 0,
     val driftPpm: Double = Double.NaN,
+    val bassDb: Double = 0.0,
+    val trebleDb: Double = 0.0,
+    val calibratedAtMs: Long = 0L,
 )
 
 data class PartyState(
@@ -86,7 +89,12 @@ data class PartyState(
     val masterVolume: Float = 1f,
     /** Milliseconds until the sleep timer ends the party; null = no timer. */
     val sleepRemainingMs: Long? = null,
+    /** Loudness per speaker from the last Auto-Sync (dB at the mic, adjusted for volume changes since). */
+    val loudnessDb: Map<String, Double> = emptyMap(),
+    /** True right after the user matched volumes, until the next Auto-Sync. */
+    val volumesMatched: Boolean = false,
 ) {
+    val loudnessSpreadDb: Double get() = SyncMath.loudnessSpreadDb(loudnessDb.values)
     /** Playing speakers that Auto-Sync hasn't measured yet. */
     val uncalibrated: List<SpeakerStatus>
         get() = speakers.filter { it.active && if (it.device.isSpotifyDirect) it.directLagMs.isNaN() else it.acousticOffsetMs.isNaN() }
@@ -134,10 +142,6 @@ class PartyEngine(
     /** Calibration solo/mute control: when non-null only this sink is audible ("" = all muted). */
     @Volatile var soloKey: String? = null
 
-    init {
-        // Always running: shows the speaker list before the party starts and drives sinks during it.
-        scope.launch { while (isActive) { runCatching { control() }; delay(200) } }
-    }
 
     // ---------------------------------------------------------------- lifecycle
 
@@ -335,6 +339,8 @@ class PartyEngine(
             if (!partyLag.isNaN()) s.targetLatencyMs = SyncMath.sinkTarget(partyLag, st.acousticOffsetMs, st.userOffsetMs)
             s.volume = st.volume * masterVolume * fade
             s.channelMode = st.channelMode
+            s.bassDb = st.bassDb
+            s.trebleDb = st.trebleDb
             val r = s.routedDevice
             if (r != null && r.id != s.device.id) {
                 problems[k] = if (r.id in directIds)
@@ -380,6 +386,9 @@ class PartyEngine(
                 jumps = s?.jumps ?: 0,
                 underruns = s?.underruns ?: 0,
                 driftPpm = s?.driftPpm ?: Double.NaN,
+                bassDb = st.bassDb,
+                trebleDb = st.trebleDb,
+                calibratedAtMs = st.calibratedAtMs,
             )
         }
         _state.update {
@@ -393,6 +402,8 @@ class PartyEngine(
                 testSignal = testSignal,
                 masterVolume = masterVolume,
                 sleepRemainingMs = sleepRemaining?.coerceAtLeast(0),
+                loudnessDb = currentLoudness(settings),
+                volumesMatched = volumesMatched,
             )
         }
     }
@@ -442,12 +453,48 @@ class PartyEngine(
 
     fun identify(key: String) { sinkFor(key)?.identify() }
 
-    fun runAutoSync() {
+    /** Measure every speaker, or only [onlyKey] (e.g. one that just joined). */
+    fun runAutoSync(onlyKey: String? = null) {
         if (calibrationJob?.isActive == true || !capturing) return
         calibrationJob = scope.launch {
-            AutoSync(context, this@PartyEngine) { cs -> _state.update { it.copy(calibration = cs) } }.run()
+            val result = AutoSync(context, this@PartyEngine, onlyKey?.let { setOf(it) }) { cs ->
+                _state.update { it.copy(calibration = cs) }
+            }.run() ?: return@launch
+            val settings = devices.settings.value
+            val newLevels = result.speakers.mapValues { (k, db) -> db to (settings[k]?.volume ?: 1f) }
+            loudness = if (onlyKey == null) newLevels else loudness + newLevels
+            if (onlyKey == null || result.directDb != null) directLoudness = result.directDb
+            volumesMatched = false
         }
     }
 
+    // ---- loudness matching ----
+    /** dB measured at the mic and the speaker volume it was measured at. */
+    @Volatile private var loudness: Map<String, Pair<Double, Float>> = emptyMap()
+    @Volatile private var directLoudness: Double? = null
+    @Volatile private var volumesMatched = false
+
+    /** Loudness now, accounting for volume changes since it was measured. */
+    private fun currentLoudness(settings: Map<String, com.codemew.bluembox.devices.SpeakerSettings>): Map<String, Double> =
+        loudness.mapNotNull { (k, v) ->
+            val vol = settings[k]?.takeIf { it.enabled }?.volume ?: return@mapNotNull null
+            if (vol <= 0.001f || v.second <= 0.001f) null else k to v.first + 20 * kotlin.math.log10((vol / v.second).toDouble())
+        }.toMap()
+
+    /** Set speaker volumes so they all sound equally loud where the phone was during Auto-Sync. */
+    fun matchVolumes() {
+        val settings = devices.settings.value
+        val levels = currentLoudness(settings)
+        val vols = levels.keys.associateWith { settings[it]?.volume ?: 1f }
+        SyncMath.matchVolumes(levels, vols, directLoudness).forEach { (k, v) -> devices.update(k) { it.copy(volume = v) } }
+        volumesMatched = true
+    }
+
     fun cancelAutoSync() { calibrationJob?.cancel(); soloKey = null; setTestSignal(TestSignal.NONE); _state.update { it.copy(calibration = CalibrationState.Idle) } }
+
+    // Declared last so every property above is initialised before the loop first reads it.
+    init {
+        // Always running: shows the speaker list before the party starts and drives sinks during it.
+        scope.launch { while (isActive) { runCatching { control() }; delay(200) } }
+    }
 }

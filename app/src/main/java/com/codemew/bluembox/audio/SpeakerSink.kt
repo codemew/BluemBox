@@ -32,6 +32,9 @@ class SpeakerSink(
     @Volatile var targetLatencyMs: Double = initialTargetMs
     @Volatile var volume: Float = 1f
     @Volatile var channelMode: ChannelMode = ChannelMode.STEREO
+    @Volatile var bassDb: Double = 0.0
+    @Volatile var trebleDb: Double = 0.0
+    private val eq = ShelfEq()
     /** Used by Auto-Sync to solo speakers. */
     @Volatile var muted: Boolean = false
 
@@ -221,6 +224,8 @@ class SpeakerSink(
                     out[i * 2 + 1] = readBuf[i0 * 2 + 1] * (1 - f) + readBuf[(i0 + 1) * 2 + 1] * f
                 }
             }
+            eq.update(bassDb, trebleDb)
+            eq.process(out, block)
             val targetGain = if (jumpFrames != 0L || muted) 0f else volume
             val g0 = gain
             for (i in 0 until block) {
@@ -239,6 +244,7 @@ class SpeakerSink(
             }
 
             if (identifyFrame >= 0) identifyFrame = addChime(out, identifyFrame)
+            softLimit(out)
 
             val idx = (blocksWritten % mapSize).toInt()
             mapCursor[idx] = cursor
@@ -266,6 +272,15 @@ class SpeakerSink(
                 windowN = 0
                 smoothed = Double.NaN
             }
+        }
+    }
+
+    /** Gentle limiter so EQ boosts and loud masters bend instead of hard-clipping. */
+    private fun softLimit(buf: FloatArray) {
+        for (i in buf.indices) {
+            val x = buf[i]
+            val a = kotlin.math.abs(x)
+            if (a > KNEE) buf[i] = kotlin.math.sign(x) * (KNEE + (1 - KNEE) * kotlin.math.tanh((a - KNEE) / (1 - KNEE)))
         }
     }
 
@@ -298,5 +313,8 @@ class SpeakerSink(
         return mapCursor[idx] + within * mapSrc[idx] / block
     }
 
-    private companion object { const val TAG = "SpeakerSink" }
+    private companion object {
+        const val TAG = "SpeakerSink"
+        const val KNEE = 0.85f
+    }
 }

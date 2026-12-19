@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Celebration
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Stop
@@ -66,6 +67,7 @@ fun PartyControlsCard(
     onSpotifyOnly: (Boolean) -> Unit,
     onMasterVolume: (Float) -> Unit,
     onSleepTimer: (Int?) -> Unit,
+    onMatchVolumes: () -> Unit,
 ) {
     var confirmReset by rememberSaveable { mutableStateOf(false) }
     PartyCard {
@@ -138,6 +140,7 @@ fun PartyControlsCard(
             AnimatedVisibility(cal != CalibrationState.Idle) {
                 CalibrationStatus(cal)
             }
+            if (!busy) VolumeBalance(state, onMatchVolumes)
             if (state.testSignal == TestSignal.CLICKS) {
                 Text(
                     "Click test: every speaker ticks twice a second. Pause Spotify, stand in the middle, and nudge each speaker's delay until the clicks merge into one.",
@@ -173,6 +176,30 @@ fun PartyControlsCard(
                 style = MaterialTheme.typography.bodySmall, color = Party.Muted,
             )
         }
+    }
+}
+
+@Composable
+private fun VolumeBalance(state: PartyState, onMatch: () -> Unit) {
+    val spread = state.loudnessSpreadDb
+    if (spread.isNaN()) return
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Party.SurfaceHigh).padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Equalizer, null, tint = if (spread < 1.5) Party.Green else Party.Pink, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Volume balance", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                when {
+                    spread < 1.5 -> "Speakers sound equally loud ✓"
+                    else -> String.format(java.util.Locale.US, "Loudness differs by %.1f dB where the phone was", spread)
+                },
+                style = MaterialTheme.typography.bodySmall, color = if (spread < 1.5) Party.Green else Party.Muted,
+            )
+        }
+        if (spread >= 1.5) TextButton(onClick = onMatch) { Text("Match") }
     }
 }
 

@@ -43,6 +43,11 @@ data class SpeakerSettings(
     val channelMode: ChannelMode = ChannelMode.STEREO,
     /** User-chosen name, e.g. "Kitchen". */
     val nickname: String? = null,
+    /** Tone controls, dB (±12). */
+    val bassDb: Double = 0.0,
+    val trebleDb: Double = 0.0,
+    /** When Auto-Sync last measured this speaker (epoch ms, 0 = never). */
+    val calibratedAtMs: Long = 0L,
 )
 
 fun AudioDeviceInfo.kind(): DeviceKind = when (type) {

@@ -300,6 +300,7 @@ private fun PartyControls(c: ContentModel, a: Actions, compact: Boolean) {
         onSpotifyOnly = a.vm::setSpotifyOnly,
         onMasterVolume = a.vm::setMasterVolume,
         onSleepTimer = a.vm::setSleepTimer,
+        onMatchVolumes = a.vm::matchVolumes,
     )
 }
 
