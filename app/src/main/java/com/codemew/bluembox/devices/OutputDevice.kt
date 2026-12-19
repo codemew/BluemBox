@@ -76,3 +76,31 @@ val SUPPORTED_OUTPUT_TYPES = setOf(
     AudioDeviceInfo.TYPE_USB_HEADSET,
     AudioDeviceInfo.TYPE_HDMI,
 )
+
+/**
+ * Matches Bluetooth speakers (as the Bluetooth stack reports them) against Android's audio outputs.
+ *
+ * Classic Bluetooth (A2DP) plays media to one speaker at a time, so a speaker can be connected over
+ * Bluetooth while Android offers no audio output for it. Those are "standby" speakers: worth showing,
+ * because otherwise they silently vanish from the app.
+ */
+object SpeakerMatch {
+    /**
+     * True when a Bluetooth device and an audio output are the same speaker. Android may anonymise the
+     * address it puts in an audio output ("XX:XX:XX:XX:A1:B2"), so the last two octets count, then the name.
+     */
+    fun same(btAddress: String, btName: String, outAddress: String, outName: String): Boolean {
+        val a = btAddress.trim().uppercase()
+        val b = outAddress.trim().uppercase()
+        if (a.length == 17 && a == b) return true
+        if (a.length == 17 && b.length == 17 && b.startsWith("XX:") && a.takeLast(5) == b.takeLast(5)) return true
+        return btName.isNotBlank() && btName.trim().equals(outName.trim(), ignoreCase = true)
+    }
+
+    /** Connected Bluetooth speakers that have no audio output; [outputs] holds (address, name) pairs. */
+    fun standby(connected: List<PairedSpeaker>, outputs: List<Pair<String, String>>): List<PairedSpeaker> =
+        connected
+            .distinctBy { it.address.uppercase() }
+            .filter { c -> outputs.none { (addr, name) -> same(c.address, c.name, addr, name) } }
+            .sortedBy { it.name.lowercase() }
+}

@@ -2,6 +2,8 @@ package com.codemew.bluembox.ui
 
 import android.app.Application
 import android.content.Intent
+import android.media.MediaRouter2
+import android.os.Build
 import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import com.codemew.bluembox.BluemBoxApp
@@ -60,6 +62,12 @@ class PartyViewModel(app: Application) : AndroidViewModel(app), PartyActions {
 
     override fun openBluetoothSettings() {
         a.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    override fun openOutputSwitcher() {
+        val shown = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            try { MediaRouter2.getInstance(a).showSystemOutputSwitcher() } catch (_: Exception) { false }
+        if (!shown) openBluetoothSettings()
     }
 
     companion object { const val MAX_OFFSET = 400.0 }

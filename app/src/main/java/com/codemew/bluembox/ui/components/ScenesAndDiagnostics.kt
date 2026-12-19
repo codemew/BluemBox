@@ -181,6 +181,7 @@ fun buildDiagnosticsReport(state: PartyState): String = buildString {
             s.error?.let { appendLine("    error: $it") }
         }
     }
+    state.standby.forEach { appendLine("• ${it.name} [BLUETOOTH, connected, no audio output from Android]") }
     if (state.warnings.isNotEmpty()) {
         appendLine()
         state.warnings.forEach { appendLine("! $it") }

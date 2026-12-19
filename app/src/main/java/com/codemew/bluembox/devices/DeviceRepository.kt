@@ -3,6 +3,7 @@ package com.codemew.bluembox.devices
 import android.Manifest
 import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
@@ -34,6 +35,14 @@ class DeviceRepository(private val context: Context) {
     private val _paired = MutableStateFlow<List<PairedSpeaker>>(emptyList())
     val paired: StateFlow<List<PairedSpeaker>> = _paired.asStateFlow()
 
+    /** Connected over Bluetooth, but Android gives them no audio output (classic Bluetooth plays to one at a time). */
+    private val _standby = MutableStateFlow<List<PairedSpeaker>>(emptyList())
+    val standby: StateFlow<List<PairedSpeaker>> = _standby.asStateFlow()
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val btProxies = java.util.concurrent.ConcurrentHashMap<Int, BluetoothProfile>()
+    private var proxiesRequested = false
+
     private val _settings = MutableStateFlow<Map<String, SpeakerSettings>>(emptyMap())
     val settings: StateFlow<Map<String, SpeakerSettings>> = _settings.asStateFlow()
 
@@ -46,7 +55,7 @@ class DeviceRepository(private val context: Context) {
     }
 
     fun start(scope: CoroutineScope) {
-        audioManager.registerAudioDeviceCallback(callback, Handler(Looper.getMainLooper()))
+        audioManager.registerAudioDeviceCallback(callback, mainHandler)
         refresh()
         // The active media route can change without a device being added/removed (output switcher).
         scope.launch { while (isActive) { delay(2000); refresh() } }
@@ -81,7 +90,38 @@ class DeviceRepository(private val context: Context) {
             _outputs.value = list
         }
         list.forEach { ensureLoaded(it.key, it.kind) }
-        _paired.value = pairedNotConnected(list)
+        requestBluetoothProfiles()
+        val outputIds = list.map { it.info.address to (it.info.productName?.toString() ?: it.name) }
+        val standby = SpeakerMatch.standby(connectedBluetoothAudio(), outputIds)
+        _standby.value = standby
+        _paired.value = pairedNotConnected(outputIds, standby)
+    }
+
+    // ---------------------------------------------------------------- Bluetooth connections
+
+    /** Binds to the A2DP and LE Audio profiles once, to learn which speakers are connected over Bluetooth. */
+    private fun requestBluetoothProfiles() {
+        if (proxiesRequested) return
+        if (context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return
+        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return
+        proxiesRequested = true
+        val listener = object : BluetoothProfile.ServiceListener {
+            override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
+                btProxies[profile] = proxy
+                mainHandler.post { refresh() }
+            }
+            override fun onServiceDisconnected(profile: Int) { btProxies.remove(profile) }
+        }
+        for (profile in listOf(BluetoothProfile.A2DP, BluetoothProfile.LE_AUDIO)) {
+            try { adapter.getProfileProxy(context, listener, profile) } catch (_: Exception) { /* profile not on this phone */ }
+        }
+    }
+
+    private fun connectedBluetoothAudio(): List<PairedSpeaker> {
+        if (context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return emptyList()
+        return try {
+            btProxies.values.flatMap { it.connectedDevices }.map { PairedSpeaker(it.address, it.name ?: it.address) }
+        } catch (_: SecurityException) { emptyList() }
     }
 
     fun update(key: String, transform: (SpeakerSettings) -> SpeakerSettings) {
@@ -205,14 +245,16 @@ class DeviceRepository(private val context: Context) {
         }
     }
 
-    private fun pairedNotConnected(connected: List<OutputDevice>): List<PairedSpeaker> {
+    /** Paired audio devices that are neither an output nor connected on standby. */
+    private fun pairedNotConnected(outputs: List<Pair<String, String>>, standby: List<PairedSpeaker>): List<PairedSpeaker> {
         if (context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return emptyList()
         return try {
             val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return emptyList()
-            val connectedAddresses = connected.map { it.info.address.uppercase() }.toSet()
+            val standbyAddresses = standby.map { it.address.uppercase() }.toSet()
             adapter.bondedDevices
                 .filter { it.bluetoothClass?.majorDeviceClass == BluetoothClass.Device.Major.AUDIO_VIDEO }
-                .filter { it.address.uppercase() !in connectedAddresses }
+                .filter { it.address.uppercase() !in standbyAddresses }
+                .filter { d -> outputs.none { (addr, name) -> SpeakerMatch.same(d.address, d.name ?: "", addr, name) } }
                 .map { PairedSpeaker(it.address, it.name ?: it.address) }
                 .sortedBy { it.name }
         } catch (_: SecurityException) { emptyList() }
