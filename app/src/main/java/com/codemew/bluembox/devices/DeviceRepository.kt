@@ -12,6 +12,8 @@ import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.edit
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +36,9 @@ class DeviceRepository(private val context: Context) {
 
     private val _settings = MutableStateFlow<Map<String, SpeakerSettings>>(emptyMap())
     val settings: StateFlow<Map<String, SpeakerSettings>> = _settings.asStateFlow()
+
+    private val _scenes = MutableStateFlow(loadScenes())
+    val scenes: StateFlow<List<Scene>> = _scenes.asStateFlow()
 
     private val callback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = refresh()
@@ -86,6 +91,62 @@ class DeviceRepository(private val context: Context) {
             m + (key to next)
         }
     }
+
+    // ---------------------------------------------------------------- scenes
+
+    /** Saves the current setup of every speaker Android shows right now (replaces a scene of the same name). */
+    fun saveScene(name: String) {
+        val clean = name.trim().take(24).ifEmpty { return }
+        val speakers = _outputs.value.associate { d ->
+            val s = settingsFor(d.key)
+            d.key to SceneSpeaker(s.enabled, s.channelMode, s.volume)
+        }
+        _scenes.value = (_scenes.value.filterNot { it.name.equals(clean, ignoreCase = true) } + Scene(clean, speakers))
+        persistScenes()
+    }
+
+    /** Applies a scene. Speakers in the scene that aren't connected now keep their saved setup for later. */
+    fun applyScene(name: String) {
+        val scene = _scenes.value.firstOrNull { it.name == name } ?: return
+        scene.speakers.forEach { (key, sp) ->
+            update(key) { it.copy(enabled = sp.enabled, channelMode = sp.channelMode, volume = sp.volume) }
+        }
+        // Speakers that weren't part of the scene sit this one out (the phone speaker included).
+        _outputs.value.filter { it.key !in scene.speakers }.forEach { d -> update(d.key) { it.copy(enabled = false) } }
+    }
+
+    fun deleteScene(name: String) {
+        _scenes.value = _scenes.value.filterNot { it.name == name }
+        persistScenes()
+    }
+
+    private fun persistScenes() {
+        val arr = JSONArray()
+        _scenes.value.forEach { sc ->
+            val sp = JSONObject()
+            sc.speakers.forEach { (k, v) ->
+                sp.put(k, JSONObject().put("enabled", v.enabled).put("channel", v.channelMode.name).put("volume", v.volume.toDouble()))
+            }
+            arr.put(JSONObject().put("name", sc.name).put("speakers", sp))
+        }
+        prefs.edit { putString("scenes", arr.toString()) }
+    }
+
+    private fun loadScenes(): List<Scene> = try {
+        val arr = JSONArray(prefs.getString("scenes", "[]"))
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            val sp = o.getJSONObject("speakers")
+            Scene(o.getString("name"), sp.keys().asSequence().associateWith { k ->
+                val v = sp.getJSONObject(k)
+                SceneSpeaker(
+                    v.optBoolean("enabled", true),
+                    runCatching { ChannelMode.valueOf(v.optString("channel")) }.getOrDefault(ChannelMode.STEREO),
+                    v.optDouble("volume", 1.0).toFloat(),
+                )
+            })
+        }
+    } catch (_: Exception) { emptyList() }
 
     /** Party-wide volume multiplier (0..1). */
     var masterVolume: Float

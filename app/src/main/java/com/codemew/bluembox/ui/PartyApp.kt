@@ -40,7 +40,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import com.codemew.bluembox.devices.Scene
+import com.codemew.bluembox.ui.components.DiagnosticsDialog
 import com.codemew.bluembox.ui.components.EmptySpeakersCard
+import com.codemew.bluembox.ui.components.ScenesCard
 import com.codemew.bluembox.ui.components.MiniPlayerBar
 import com.codemew.bluembox.ui.components.SetupChecklistCard
 import com.codemew.bluembox.ui.components.rememberArtAccent
@@ -92,8 +95,9 @@ fun PartyApp(vm: PartyViewModel, layoutInfo: WindowLayoutInfo?, onStartParty: ()
     val access by vm.spotifyAccess.collectAsStateWithLifecycle()
     val paired by vm.paired.collectAsStateWithLifecycle()
     val startError by vm.startError.collectAsStateWithLifecycle()
+    val scenes by vm.scenes.collectAsStateWithLifecycle()
     PartyScreen(
-        content = ContentModel(state, np, access, paired, startError, vm.spotify.isInstalled),
+        content = ContentModel(state, np, access, paired, startError, vm.spotify.isInstalled, scenes),
         actions = vm,
         layoutInfo = layoutInfo,
         onStartParty = onStartParty,
@@ -103,6 +107,7 @@ fun PartyApp(vm: PartyViewModel, layoutInfo: WindowLayoutInfo?, onStartParty: ()
 @Composable
 fun PartyScreen(content: ContentModel, actions: PartyActions, layoutInfo: WindowLayoutInfo?, onStartParty: () -> Unit) {
     var showHelp by remember { mutableStateOf(false) }
+    var showDiagnostics by remember { mutableStateOf(false) }
     val density = LocalDensity.current
 
     val accent by animateColorAsState(rememberArtAccent(content.np.art), tween(900), label = "accent")
@@ -141,7 +146,7 @@ fun PartyScreen(content: ContentModel, actions: PartyActions, layoutInfo: Window
                 else -> PartyLayout.Compact
             }
         }
-        val a = Actions(vm = actions, onStartParty = onStartParty, onHelp = { showHelp = true }, accent = accent)
+        val a = Actions(vm = actions, onStartParty = onStartParty, onHelp = { showHelp = true }, onDiagnostics = { showDiagnostics = true }, accent = accent)
         when (layout) {
             PartyLayout.Compact -> CompactLayout(content, a)
             is PartyLayout.TwoPane -> TwoPaneLayout(content, a, layout, maxWidth)
@@ -150,6 +155,7 @@ fun PartyScreen(content: ContentModel, actions: PartyActions, layoutInfo: Window
     }
     }
     if (showHelp) HelpDialog { showHelp = false }
+    if (showDiagnostics) DiagnosticsDialog(content.state) { showDiagnostics = false }
 }
 
 data class ContentModel(
@@ -159,12 +165,14 @@ data class ContentModel(
     val paired: List<PairedSpeaker>,
     val startError: String?,
     val spotifyInstalled: Boolean,
+    val scenes: List<Scene> = emptyList(),
 )
 
 private class Actions(
     val vm: PartyActions,
     val onStartParty: () -> Unit,
     val onHelp: () -> Unit,
+    val onDiagnostics: () -> Unit,
     val accent: Color,
 )
 
@@ -185,7 +193,7 @@ private fun CompactLayout(c: ContentModel, a: Actions) {
             contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item { Header(c.state.running, a.onHelp) }
+            item { Header(c.state.running, a.onHelp, a.onDiagnostics) }
             warnings(c)
             item { NowPlayingCard(c.np, c.access, c.spotifyInstalled, a.vm, large = false) }
             item { PartyControls(c, a, compact = true) }
@@ -219,7 +227,7 @@ private fun TwoPaneLayout(c: ContentModel, a: Actions, layout: PartyLayout.TwoPa
             contentPadding = PaddingValues(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            item { Header(c.state.running, a.onHelp) }
+            item { Header(c.state.running, a.onHelp, a.onDiagnostics) }
             item { NowPlayingCard(c.np, c.access, c.spotifyInstalled, a.vm, large = true) }
             item { PartyControls(c, a, compact = false) }
             setup(c, a)
@@ -241,6 +249,7 @@ private fun TwoPaneLayout(c: ContentModel, a: Actions, layout: PartyLayout.TwoPa
             item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle("Speakers", "${c.state.speakers.count { it.active }} live") }
             if (c.state.speakers.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { EmptySpeakersCard(a.vm::openBluetoothSettings) }
             items(c.state.speakers, key = { it.device.key }) { s -> SpeakerCard(s, a.vm, expandedByDefault = true) }
+            item(span = { GridItemSpan(maxLineSpan) }) { Scenes(c, a) }
             item(span = { GridItemSpan(maxLineSpan) }) { PairedSpeakersCard(c.paired, a.vm::openBluetoothSettings) }
         }
     }
@@ -290,8 +299,13 @@ private fun PartyControls(c: ContentModel, a: Actions, compact: Boolean) {
         onReset = a.vm::resetSync,
         onSpotifyOnly = a.vm::setSpotifyOnly,
         onMasterVolume = a.vm::setMasterVolume,
+        onSleepTimer = a.vm::setSleepTimer,
     )
 }
+
+@Composable
+private fun Scenes(c: ContentModel, a: Actions) =
+    ScenesCard(c.scenes, onApply = a.vm::applyScene, onSave = a.vm::saveScene, onDelete = a.vm::deleteScene)
 
 private fun LazyListScope.warnings(c: ContentModel) {
     val all = listOfNotNull(c.startError) + c.state.warnings
@@ -312,5 +326,6 @@ private fun LazyListScope.speakers(c: ContentModel, a: Actions) {
     item { SectionTitle("Speakers", "${c.state.speakers.count { it.active }} live") }
     if (c.state.speakers.isEmpty()) item { EmptySpeakersCard(a.vm::openBluetoothSettings) }
     items(c.state.speakers, key = { it.device.key }) { s -> SpeakerCard(s, a.vm, expandedByDefault = false) }
+    item { Scenes(c, a) }
     item { PairedSpeakersCard(c.paired, a.vm::openBluetoothSettings) }
 }

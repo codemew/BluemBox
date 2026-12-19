@@ -16,7 +16,9 @@ import com.codemew.bluembox.devices.DeviceKind
 import com.codemew.bluembox.devices.DeviceRepository
 import com.codemew.bluembox.devices.OutputDevice
 import com.codemew.bluembox.spotify.SpotifyBridge
+import com.codemew.bluembox.service.PartyService
 import com.codemew.bluembox.sync.AutoSync
+import com.codemew.bluembox.sync.SyncMath
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -64,6 +66,11 @@ data class SpeakerStatus(
     val hasTimestamps: Boolean,
     val routingProblem: String?,
     val error: String?,
+    // ---- diagnostics ----
+    val routedName: String? = null,
+    val jumps: Int = 0,
+    val underruns: Int = 0,
+    val driftPpm: Double = Double.NaN,
 )
 
 data class PartyState(
@@ -77,6 +84,8 @@ data class PartyState(
     val testSignal: TestSignal = TestSignal.NONE,
     val spotifyOnly: Boolean = true,
     val masterVolume: Float = 1f,
+    /** Milliseconds until the sleep timer ends the party; null = no timer. */
+    val sleepRemainingMs: Long? = null,
 ) {
     /** Playing speakers that Auto-Sync hasn't measured yet. */
     val uncalibrated: List<SpeakerStatus>
@@ -117,8 +126,9 @@ class PartyEngine(
         set(v) { field = v.coerceIn(0f, 1f); devices.masterVolume = field }
     @Volatile private var silentSeconds = 0f
 
-    private var partyLag = Double.NaN
-    private var lowerSince = 0L
+    private var lag = SyncMath.LagState()
+    private val partyLag: Double get() = lag.lagMs
+    @Volatile private var sleepAtMs = 0L
     private var calibrationJob: Job? = null
 
     /** Calibration solo/mute control: when non-null only this sink is audible ("" = all muted). */
@@ -144,7 +154,7 @@ class PartyEngine(
         capturing = true
         r.startRecording()
         captureThread = Thread({ captureLoop(r) }, "capture").also { it.start() }
-        partyLag = Double.NaN
+        lag = SyncMath.LagState()
         _state.update { it.copy(running = true) }
         return null
     }
@@ -156,6 +166,10 @@ class PartyEngine(
         captureThread = null
         record?.let { try { it.stop() } catch (_: Exception) {}; it.release() }
         record = null
+        sleepAtMs = 0
+        // Fade out instead of cutting off mid-note (the sinks ramp gain over each 5 ms block).
+        synchronized(sinks) { sinks.values.forEach { it.volume = 0f } }
+        if (synchronized(sinks) { sinks.isNotEmpty() }) Thread.sleep(80)
         synchronized(sinks) { sinks.values.forEach { it.stop() }; sinks.clear(); sinkDeviceIds.clear() }
         try { projection?.stop() } catch (_: Exception) {}
         projection = null
@@ -290,25 +304,24 @@ class PartyEngine(
 
         // ---- party target ----
         val sinkSnapshot = synchronized(sinks) { sinks.toMap() }
-        var required = Double.NaN
-        fun need(v: Double) { if (!v.isNaN()) required = if (required.isNaN()) v else max(required, v) }
-        for ((k, s) in sinkSnapshot) {
-            val st = settings[k] ?: continue
-            val e = st.acousticOffsetMs.takeUnless { it.isNaN() } ?: 0.0
-            if (!s.minLatencyMs.isNaN()) need(s.minLatencyMs + e - st.userOffsetMs)
-        }
         val directs = outputs.filter { it.isSpotifyDirect }
-        for (d in directs) need(settings[d.key]?.directLagMs ?: Double.NaN)
-        if (!required.isNaN()) {
-            required += 8.0 // headroom against jitter
-            val now = System.currentTimeMillis()
-            when {
-                partyLag.isNaN() || required > partyLag + 1.0 -> { partyLag = required; lowerSince = 0 }
-                required < partyLag - 30.0 -> {
-                    if (lowerSince == 0L) lowerSince = now
-                    else if (now - lowerSince > 5000) { partyLag = required; lowerSince = 0 }
-                }
-                else -> lowerSince = 0
+        val required = SyncMath.requiredPartyLag(
+            sinks = sinkSnapshot.mapNotNull { (k, s) ->
+                settings[k]?.let { SyncMath.SinkInput(s.minLatencyMs, it.acousticOffsetMs, it.userOffsetMs) }
+            },
+            directLagsMs = directs.map { settings[it.key]?.directLagMs ?: Double.NaN },
+        )
+        lag = SyncMath.nextPartyLag(lag, required, System.currentTimeMillis())
+
+        // ---- sleep timer ----
+        val nowMs = System.currentTimeMillis()
+        val sleepRemaining = if (capturing && sleepAtMs > 0) sleepAtMs - nowMs else null
+        val fade = sleepRemaining?.let { SyncMath.sleepFade(it) } ?: 1f
+        if (sleepRemaining != null && sleepRemaining <= 0) {
+            sleepAtMs = 0
+            scope.launch(Dispatchers.Main) {
+                runCatching { spotify.pause() }
+                PartyService.stop(context)
             }
         }
 
@@ -319,9 +332,8 @@ class PartyEngine(
         val directIds = directs.map { it.info.id }.toSet()
         for ((k, s) in sinkSnapshot) {
             val st = settings[k] ?: continue
-            val e = st.acousticOffsetMs.takeUnless { it.isNaN() } ?: 0.0
-            if (!partyLag.isNaN()) s.targetLatencyMs = partyLag - e + st.userOffsetMs
-            s.volume = st.volume * masterVolume
+            if (!partyLag.isNaN()) s.targetLatencyMs = SyncMath.sinkTarget(partyLag, st.acousticOffsetMs, st.userOffsetMs)
+            s.volume = st.volume * masterVolume * fade
             s.channelMode = st.channelMode
             val r = s.routedDevice
             if (r != null && r.id != s.device.id) {
@@ -364,6 +376,10 @@ class PartyEngine(
                 hasTimestamps = s?.hasTimestamps ?: false,
                 routingProblem = problems[d.key],
                 error = s?.error,
+                routedName = s?.routedDevice?.productName?.toString(),
+                jumps = s?.jumps ?: 0,
+                underruns = s?.underruns ?: 0,
+                driftPpm = s?.driftPpm ?: Double.NaN,
             )
         }
         _state.update {
@@ -376,6 +392,7 @@ class PartyEngine(
                 warnings = warnings(statuses),
                 testSignal = testSignal,
                 masterVolume = masterVolume,
+                sleepRemainingMs = sleepRemaining?.coerceAtLeast(0),
             )
         }
     }
@@ -412,11 +429,18 @@ class PartyEngine(
         devices.outputs.value.forEach { d ->
             devices.update(d.key) { it.copy(acousticOffsetMs = Double.NaN, directLagMs = Double.NaN, userOffsetMs = 0.0) }
         }
-        partyLag = Double.NaN
+        lag = SyncMath.LagState()
     }
 
     /** Allow the target to fall straight away (after a calibration). */
-    fun recomputeTarget() { partyLag = Double.NaN }
+    fun recomputeTarget() { lag = SyncMath.LagState() }
+
+    /** Fade out and end the party after [minutes]; null cancels. */
+    fun setSleepTimer(minutes: Int?) {
+        sleepAtMs = if (minutes == null || minutes <= 0) 0 else System.currentTimeMillis() + minutes * 60_000L
+    }
+
+    fun identify(key: String) { sinkFor(key)?.identify() }
 
     fun runAutoSync() {
         if (calibrationJob?.isActive == true || !capturing) return

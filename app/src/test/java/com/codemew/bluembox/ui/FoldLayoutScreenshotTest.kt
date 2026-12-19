@@ -56,7 +56,7 @@ class FoldLayoutScreenshotTest {
 
     private val content = ContentModel(
         state = PartyState(
-            running = true, captureLevelDb = -14f, partyLagMs = 262.0, masterVolume = 0.8f,
+            running = true, captureLevelDb = -14f, partyLagMs = 262.0, masterVolume = 0.8f, sleepRemainingMs = 42 * 60_000L,
             speakers = listOf(
                 speaker("JBL Flip 6", DeviceKind.BLUETOOTH, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, direct = true, offset = 0.0),
                 speaker("Sony ULT Field 1", DeviceKind.BLUETOOTH, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, offset = 0.8, nickname = "Left tower", channel = com.codemew.bluembox.devices.ChannelMode.LEFT),
@@ -70,6 +70,10 @@ class FoldLayoutScreenshotTest {
         paired = listOf(PairedSpeaker("00:11", "Marshall Emberton"), PairedSpeaker("00:22", "UE Boom 3")),
         startError = null,
         spotifyInstalled = true,
+        scenes = listOf(
+            com.codemew.bluembox.devices.Scene("Backyard", emptyMap()),
+            com.codemew.bluembox.devices.Scene("Living room", emptyMap()),
+        ),
     )
 
     /** Sunset-coloured stand-in for album art, to exercise the ambient glow. */
@@ -101,6 +105,11 @@ class FoldLayoutScreenshotTest {
         override fun setChannelMode(key: String, mode: com.codemew.bluembox.devices.ChannelMode) {}
         override fun rename(key: String, name: String) {}
         override fun setMasterVolume(v: Float) {}
+        override fun setSleepTimer(minutes: Int?) {}
+        override fun identify(key: String) {}
+        override fun saveScene(name: String) {}
+        override fun applyScene(name: String) {}
+        override fun deleteScene(name: String) {}
         override fun playPause() {}
         override fun next() {}
         override fun previous() {}

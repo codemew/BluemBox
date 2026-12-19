@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -53,7 +54,7 @@ fun PartyCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.()
 }
 
 @Composable
-fun Header(live: Boolean, onHelp: () -> Unit) {
+fun Header(live: Boolean, onHelp: () -> Unit, onDiagnostics: () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             buildAnnotatedString {
@@ -65,6 +66,7 @@ fun Header(live: Boolean, onHelp: () -> Unit) {
         Spacer(Modifier.width(10.dp))
         StatusPill(if (live) "LIVE" else "OFF", if (live) Party.Green else Party.Muted, pulse = live)
         Spacer(Modifier.weight(1f))
+        IconButton(onClick = onDiagnostics) { Icon(Icons.Rounded.Insights, "Diagnostics") }
         IconButton(onClick = onHelp) { Icon(Icons.AutoMirrored.Rounded.HelpOutline, "How it works") }
     }
 }

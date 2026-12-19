@@ -105,6 +105,7 @@ class SpotifyBridge(private val context: Context) {
         val c = controller ?: return openSpotify()
         if (_nowPlaying.value.isPlaying) c.transportControls.pause() else c.transportControls.play()
     }
+    fun pause() { controller?.transportControls?.pause() }
     fun next() { controller?.transportControls?.skipToNext() }
     fun previous() { controller?.transportControls?.skipToPrevious() }
 

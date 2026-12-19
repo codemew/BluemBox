@@ -47,6 +47,14 @@ Spotify ──(AudioPlaybackCapture)──► CaptureHistory (8 s ring, frame-in
    - **Rename speakers** ("Kitchen", "Left tower"). Tap the name on any speaker card.
    - **Party volume** scales every speaker at once and keeps their relative balance.
    - A **"Not calibrated"** badge and a hint appear when a playing speaker hasn't been measured by Auto-Sync yet.
+   - **Identify:** the megaphone button on a speaker card plays a short chime on that speaker only, so you can
+     tell which physical box is which.
+   - **Scenes:** save which speakers play, their channels and volumes ("Backyard", "Living room") and switch
+     between them in one tap.
+   - **Sleep timer:** the music fades out over the last 15 seconds, then Spotify pauses and the party ends.
+   - **Diagnostics:** the graph icon in the header shows live per-speaker numbers (routing, latency, servo jumps,
+     underruns, clock drift in ppm) with a **Copy report** button for bug reports.
+   - When the party stops, every speaker fades out instead of cutting off with a pop.
    - **Quick Settings tile** ("Party mode") and a long-press **app shortcut** ("Start party") start or stop the party
      in one tap. This is handy on the Fold's cover screen.
 5. **Spotify controls.** If you allow notification access, the app shows the current track and controls Spotify's media
@@ -95,7 +103,7 @@ Requirements: JDK 17+ and Android SDK 36.
 
 ```bash
 ./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
-./gradlew testDebugUnitTest      # correlator accuracy tests + Fold layout screenshots (app/build/screenshots)
+./gradlew testDebugUnitTest      # correlator + sync-math tests, Fold layout screenshots (app/build/screenshots)
 ```
 
 Min SDK 33 (Android 13). Target SDK 36.
@@ -108,6 +116,7 @@ Min SDK 33 (Android 13). Target SDK 36.
 | `audio/SpeakerSink.kt` | Per-speaker output, latency servo and drift correction |
 | `audio/PartyEngine.kt` | Capture, sink lifecycle, party-delay target, routing-conflict detection |
 | `sync/AutoSync.kt`, `sync/Correlator.kt`, `sync/Fft.kt` | Acoustic calibration (GCC-PHAT) |
+| `sync/SyncMath.kt` | Pure party-delay arithmetic (unit-tested) |
 | `devices/DeviceRepository.kt` | Output discovery, the Spotify-direct route, saved per-speaker settings |
 | `spotify/SpotifyBridge.kt` | Now playing and transport controls through Spotify's media session |
 | `service/PartyService.kt` | Foreground service (media projection and playback) |

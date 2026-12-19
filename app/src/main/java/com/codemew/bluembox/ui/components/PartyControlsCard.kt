@@ -65,6 +65,7 @@ fun PartyControlsCard(
     onReset: () -> Unit,
     onSpotifyOnly: (Boolean) -> Unit,
     onMasterVolume: (Float) -> Unit,
+    onSleepTimer: (Int?) -> Unit,
 ) {
     var confirmReset by rememberSaveable { mutableStateOf(false) }
     PartyCard {
@@ -99,6 +100,7 @@ fun PartyControlsCard(
         if (state.running) {
             LevelRow(state)
             MasterVolumeRow(state.masterVolume, onMasterVolume)
+            SleepTimerRow(state.sleepRemainingMs, onSleepTimer)
             // ---- sync actions ----
             val cal = state.calibration
             val busy = cal is CalibrationState.Running
