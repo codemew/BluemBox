@@ -39,6 +39,13 @@ class PartyViewModel(app: Application) : AndroidViewModel(app), PartyActions {
     override fun rename(key: String, name: String) = devices.update(key) { it.copy(nickname = name.trim().take(32).ifEmpty { null }) }
     override fun setMasterVolume(v: Float) { engine.masterVolume = v }
 
+    override fun setSleepTimer(minutes: Int?) = engine.setSleepTimer(minutes)
+    override fun identify(key: String) = engine.identify(key)
+    override fun saveScene(name: String) = devices.saveScene(name)
+    override fun applyScene(name: String) = devices.applyScene(name)
+    override fun deleteScene(name: String) = devices.deleteScene(name)
+    val scenes = devices.scenes
+
     override fun grantSpotifyAccess() { a.startActivity(spotify.accessSettingsIntent()) }
     override fun openSpotify() = spotify.openSpotify()
     override fun playPause() = spotify.playPause()

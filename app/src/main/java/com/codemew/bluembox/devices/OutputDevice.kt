@@ -20,6 +20,10 @@ data class OutputDevice(
 /** Which part of the stereo signal a speaker plays. LEFT + RIGHT on two speakers = a stereo pair. */
 enum class ChannelMode(val label: String) { STEREO("Stereo"), LEFT("Left"), RIGHT("Right"), MONO("Mono") }
 
+/** A saved speaker setup ("Backyard", "Living room"): which speakers play, on which channel, how loud. */
+data class Scene(val name: String, val speakers: Map<String, SceneSpeaker>)
+data class SceneSpeaker(val enabled: Boolean, val channelMode: ChannelMode, val volume: Float)
+
 /** Paired Bluetooth audio device that is not connected right now. */
 data class PairedSpeaker(val address: String, val name: String)
 

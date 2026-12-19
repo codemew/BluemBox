@@ -8,6 +8,7 @@ import android.media.AudioTrack
 import android.os.Process
 import android.util.Log
 import com.codemew.bluembox.devices.ChannelMode
+import com.codemew.bluembox.sync.SyncMath
 import kotlin.math.abs
 import kotlin.math.floor
 
@@ -46,6 +47,13 @@ class SpeakerSink(
     @Volatile var routedDevice: AudioDeviceInfo? = null; private set
     @Volatile var error: String? = null; private set
     @Volatile var jumps: Int = 0; private set
+    @Volatile var underruns: Int = 0; private set
+    /** Recent clock drift between phone and speaker, from the servo's corrections. */
+    @Volatile var driftPpm: Double = Double.NaN; private set
+
+    /** Play a short three-note chime on this speaker only, so people can tell which one it is. */
+    fun identify() { identifyFrame = 0 }
+    @Volatile private var identifyFrame = -1
 
     private var track: AudioTrack? = null
     private var thread: Thread? = null
@@ -121,6 +129,9 @@ class SpeakerSink(
         var firstTimestampNs = 0L
         var correcting = 0 // -1 slower, +1 faster, 0 idle (hysteresis)
         var gain = 0f
+        var corrSinceMark = 0L
+        var framesSinceMark = 0L
+        var lastDriftNs = System.nanoTime()
 
         // Pre-roll silence, then start.
         t.write(FloatArray(block * 4), 0, block * 4, AudioTrack.WRITE_BLOCKING)
@@ -227,6 +238,8 @@ class SpeakerSink(
                 }
             }
 
+            if (identifyFrame >= 0) identifyFrame = addChime(out, identifyFrame)
+
             val idx = (blocksWritten % mapSize).toInt()
             mapCursor[idx] = cursor
             mapSrc[idx] = srcFrames
@@ -239,6 +252,14 @@ class SpeakerSink(
             }
             blocksWritten++
             cursor += srcFrames
+            corrSinceMark += srcFrames - block
+            framesSinceMark += block
+            if (now - lastDriftNs > 10_000_000_000L) {
+                val ppm = SyncMath.driftPpm(corrSinceMark, framesSinceMark)
+                driftPpm = if (driftPpm.isNaN()) ppm else driftPpm * 0.7 + ppm * 0.3
+                corrSinceMark = 0; framesSinceMark = 0; lastDriftNs = now
+                underruns = t.underrunCount
+            }
             if (jumpFrames != 0L) {
                 cursor += jumpFrames
                 jumps++
@@ -246,6 +267,24 @@ class SpeakerSink(
                 smoothed = Double.NaN
             }
         }
+    }
+
+    /** Mixes the identify chime into [out]; returns the next chime frame or -1 when finished. */
+    private fun addChime(out: FloatArray, startFrame: Int): Int {
+        val notes = doubleArrayOf(784.0, 1047.0, 1319.0) // G5 C6 E6
+        val noteLen = AudioSpec.SAMPLE_RATE * 28 / 100   // 280 ms each
+        val total = noteLen * notes.size
+        var f = startFrame
+        for (i in 0 until block) {
+            if (f >= total) return -1
+            val n = f / noteLen
+            val p = (f % noteLen).toDouble()
+            val env = kotlin.math.min(1.0, p / 240) * kotlin.math.exp(-p / (noteLen * 0.35))
+            val v = (kotlin.math.sin(2 * Math.PI * notes[n] * p / AudioSpec.SAMPLE_RATE) * env * 0.35).toFloat()
+            out[i * 2] += v; out[i * 2 + 1] += v
+            f++
+        }
+        return f
     }
 
     /** Fractional capture frame that was written at absolute track frame [p] (p counted after pre-roll). */

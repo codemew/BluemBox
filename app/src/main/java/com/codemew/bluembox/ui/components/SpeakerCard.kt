@@ -46,7 +46,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.rounded.SurroundSound
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -99,10 +101,16 @@ fun SpeakerCard(s: SpeakerStatus, vm: PartyActions, expandedByDefault: Boolean) 
                     if (s.displayName != s.device.name) "${s.device.name} • ${subtitle(s)}" else subtitle(s), style = MaterialTheme.typography.bodySmall, color = Party.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (direct) StatusPill("SPOTIFY DIRECT", Party.Green)
-            else Switch(checked = s.enabled, onCheckedChange = {
+            else {
+                if (s.active) IconButton(onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                    vm.identify(s.device.key)
+                }) { Icon(Icons.Rounded.Campaign, "Play a chime on ${s.displayName}", tint = Party.Cyan) }
+                Switch(checked = s.enabled, onCheckedChange = {
                 haptic.performHapticFeedback(if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
                 vm.setEnabled(s.device.key, it)
             })
+            }
         }
 
         // ---- status ----
