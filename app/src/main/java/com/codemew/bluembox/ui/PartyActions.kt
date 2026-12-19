@@ -26,6 +26,8 @@ interface PartyActions {
     fun measureSpeaker(key: String)
     fun matchVolumes()
     fun openBluetoothSettings()
+    /** Android's media output switcher (where Samsung Dual audio picks two speakers); Bluetooth settings if unavailable. */
+    fun openOutputSwitcher()
     fun grantSpotifyAccess()
     fun openSpotify()
     fun playPause()

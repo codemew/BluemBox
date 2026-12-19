@@ -103,6 +103,7 @@ class FoldLayoutScreenshotTest {
         override fun setOffset(key: String, ms: Double) {}
         override fun nudgeOffset(key: String, deltaMs: Double) {}
         override fun openBluetoothSettings() {}
+        override fun openOutputSwitcher() {}
         override fun grantSpotifyAccess() {}
         override fun openSpotify() {}
         override fun setChannelMode(key: String, mode: com.codemew.bluembox.devices.ChannelMode) {}
@@ -154,6 +155,22 @@ class FoldLayoutScreenshotTest {
     @Test fun coverScreenBeforeParty() = shoot(
         "cover_setup", "w412dp-h915dp-xxhdpi", null,
         model = content.copy(state = content.state.copy(running = false, calibration = CalibrationState.Idle), access = false),
+    )
+
+    // The common real-world case: two classic Bluetooth speakers connected, Android plays to only one.
+    @Test fun coverScreenSpeakerOnStandby() = shoot(
+        "cover_standby", "w412dp-h2000dp-xxhdpi", null,
+        model = content.copy(
+            state = PartyState(
+                speakers = listOf(
+                    speaker("Fenda F550X", DeviceKind.BLUETOOTH, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, direct = true, calibrated = false),
+                    speaker("Phone speaker", DeviceKind.PHONE_SPEAKER, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, enabled = false),
+                ),
+                standby = listOf(PairedSpeaker("AA:BB:CC:DD:EE:FF", "JBL SB510")),
+                warnings = listOf("JBL SB510 is connected, but Android plays media to only one classic Bluetooth speaker at a time (now Fenda F550X). See \"Connected but not playing\" for ways to use both."),
+            ),
+            paired = emptyList(),
+        ),
     )
 
     @Test fun coverScreenScrolledMiniPlayer() = shoot("cover_scrolled", "w412dp-h915dp-xxhdpi", null, scrollTo = 6)

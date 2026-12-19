@@ -62,12 +62,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowLayoutInfo
 import com.codemew.bluembox.audio.PartyState
+import com.codemew.bluembox.devices.DeviceKind
 import com.codemew.bluembox.devices.PairedSpeaker
 import com.codemew.bluembox.spotify.NowPlaying
 import com.codemew.bluembox.ui.components.HelpDialog
 import com.codemew.bluembox.ui.components.Header
 import com.codemew.bluembox.ui.components.NowPlayingCard
 import com.codemew.bluembox.ui.components.PairedSpeakersCard
+import com.codemew.bluembox.ui.components.StandbySpeakersCard
 import com.codemew.bluembox.ui.components.PartyControlsCard
 import com.codemew.bluembox.ui.components.SectionTitle
 import com.codemew.bluembox.ui.components.SpeakerCard
@@ -249,6 +251,7 @@ private fun TwoPaneLayout(c: ContentModel, a: Actions, layout: PartyLayout.TwoPa
             item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle("Speakers", "${c.state.speakers.count { it.active }} live") }
             if (c.state.speakers.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { EmptySpeakersCard(a.vm::openBluetoothSettings) }
             items(c.state.speakers, key = { it.device.key }) { s -> SpeakerCard(s, a.vm, expandedByDefault = true) }
+            if (c.state.standby.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Standby(c, a) }
             item(span = { GridItemSpan(maxLineSpan) }) { Scenes(c, a) }
             item(span = { GridItemSpan(maxLineSpan) }) { PairedSpeakersCard(c.paired, a.vm::openBluetoothSettings) }
         }
@@ -305,6 +308,14 @@ private fun PartyControls(c: ContentModel, a: Actions, compact: Boolean) {
 }
 
 @Composable
+private fun Standby(c: ContentModel, a: Actions) = StandbySpeakersCard(
+    standby = c.state.standby,
+    playingName = c.state.speakers.firstOrNull { it.device.isSpotifyDirect && it.device.kind == DeviceKind.BLUETOOTH }?.displayName,
+    onOutputSwitcher = a.vm::openOutputSwitcher,
+    onOpenBluetooth = a.vm::openBluetoothSettings,
+)
+
+@Composable
 private fun Scenes(c: ContentModel, a: Actions) =
     ScenesCard(c.scenes, onApply = a.vm::applyScene, onSave = a.vm::saveScene, onDelete = a.vm::deleteScene)
 
@@ -327,6 +338,7 @@ private fun LazyListScope.speakers(c: ContentModel, a: Actions) {
     item { SectionTitle("Speakers", "${c.state.speakers.count { it.active }} live") }
     if (c.state.speakers.isEmpty()) item { EmptySpeakersCard(a.vm::openBluetoothSettings) }
     items(c.state.speakers, key = { it.device.key }) { s -> SpeakerCard(s, a.vm, expandedByDefault = false) }
+    if (c.state.standby.isNotEmpty()) item { Standby(c, a) }
     item { Scenes(c, a) }
     item { PairedSpeakersCard(c.paired, a.vm::openBluetoothSettings) }
 }

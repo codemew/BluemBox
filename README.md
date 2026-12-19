@@ -91,11 +91,17 @@ over between the two screens.
 
 ## What Android allows (please read)
 
-- **How many Bluetooth speakers at once.** This depends on the phone. Classic Bluetooth (A2DP) on Android
-  normally streams to **one** active device. BluemBox sends a stream to every output Android exposes, which can
-  include Samsung **Dual audio**, **LE Audio / Auracast**, wired, USB and the phone speaker. Raising "Maximum connected
-  Bluetooth audio devices" in Developer options can also help. If Android re-routes a stream to a different
-  device, the speaker card says so, and BluemBox mutes that stream instead of playing it twice.
+- **How many Bluetooth speakers at once.** Classic Bluetooth (A2DP) on Android plays media to **one** speaker at a
+  time, however many are connected, and no app can open a second Bluetooth stream. A second classic speaker shows up
+  in BluemBox as **Connected but not playing**, with these options:
+  - **Samsung Dual audio:** tick both speakers in **Media output**. Samsung mirrors the audio to both, but their delays
+    can't be tuned one by one.
+  - **Full BluemBox sync:** give each extra speaker its own output. That can be an LE Audio speaker, a USB-C Bluetooth
+    audio transmitter that works as a USB sound card, a USB-C audio adapter cabled to the speaker's AUX input, or the
+    phone speaker. BluemBox sends a stream to every output Android exposes and syncs them all.
+
+  If Android re-routes a stream to a different device, the speaker card says so, and BluemBox mutes that stream
+  instead of playing it twice.
 - **The "Spotify direct" speaker.** Android also keeps playing Spotify on the output selected in the media output
   switcher, and an app cannot mute or delay that path. BluemBox treats that speaker as the reference and delays every
   other speaker to match it, after measuring it with Auto-Sync. This only works if the reference is not faster than
@@ -106,8 +112,13 @@ over between the two screens.
 
 ## Install
 
-Download `BluemBox-1.0.0.apk` from the [latest release](https://github.com/codemew/BluemBox/releases/latest), open it
-on the phone, and allow installing from your browser or file manager when Android asks. Requires Android 13+.
+Download the APK from the [latest release](https://github.com/codemew/BluemBox/releases/latest), open it on the
+phone, and allow installing from your browser or file manager when Android asks. Requires Android 13+.
+
+If Play Protect says **"App blocked to protect your device"**, that's because BluemBox can use notification access
+(to show what Spotify is playing). Google blocks apps with that access when they're installed from outside the Play
+Store. Either install from a computer with `adb install <apk>`, or briefly turn off **Play Store → Play Protect →
+Scan apps with Play Protect**, install, and turn it back on.
 See [CHANGELOG.md](CHANGELOG.md) for what's in each version.
 
 ## Build

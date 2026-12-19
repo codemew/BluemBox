@@ -1,6 +1,19 @@
 package com.codemew.bluembox.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.rounded.BluetoothDisabled
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.heightIn
@@ -46,6 +59,65 @@ fun PairedSpeakersCard(paired: List<PairedSpeaker>, onOpenBluetooth: () -> Unit)
     }
 }
 
+/**
+ * Speakers that are connected over Bluetooth but get no audio output from Android. Classic Bluetooth
+ * plays media to one speaker at a time, so the second one simply never appears as an output. Explain
+ * that and offer the routes that do work.
+ */
+@Composable
+fun StandbySpeakersCard(
+    standby: List<PairedSpeaker>,
+    playingName: String?,
+    onOutputSwitcher: () -> Unit,
+    onOpenBluetooth: () -> Unit,
+) {
+    val names = standby.joinToString { it.name }
+    PartyCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            GradientBox(Party.Glow, Modifier.size(44.dp).clip(CircleShape)) { Icon(Icons.Rounded.BluetoothDisabled, null) }
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text("Connected but not playing", style = MaterialTheme.typography.titleMedium)
+                Text(names, style = MaterialTheme.typography.bodySmall, color = Party.Amber)
+            }
+        }
+        Text(
+            "Android plays media to one classic Bluetooth speaker at a time" +
+                (playingName?.let { ", right now $it" } ?: "") +
+                ". No app can open a second Bluetooth stream, so BluemBox can't reach $names on its own. Ways to play on both:",
+            style = MaterialTheme.typography.bodySmall, color = Party.Muted,
+        )
+        Option(
+            "Quick: Dual audio",
+            "In Media output, tick both speakers. Samsung plays the same audio on both and keeps them roughly together. Their delays can't be tuned one by one in this mode.",
+        )
+        Option(
+            "Full sync with BluemBox",
+            "Give the second speaker its own output: a USB-C Bluetooth audio transmitter that works as a USB sound card, or a USB-C audio adapter cabled to its AUX input. It then shows up here as its own speaker, and BluemBox syncs it to " +
+                (playingName ?: "the Bluetooth speaker") + ".",
+        )
+        Option("LE Audio speakers", "Speakers with LE Audio each get their own stream and join the party directly.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Button(
+                onClick = onOutputSwitcher,
+                modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Party.Violet),
+            ) { Text("Media output") }
+            OutlinedButton(onClick = onOpenBluetooth, modifier = Modifier.weight(1f).heightIn(min = 44.dp)) { Text("Bluetooth") }
+        }
+    }
+}
+
+@Composable
+private fun Option(title: String, body: String) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Party.SurfaceHigh).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.labelLarge, color = Party.Cyan)
+        Text(body, style = MaterialTheme.typography.bodySmall, color = Party.Muted)
+    }
+}
+
 @Composable
 fun HelpDialog(onDismiss: () -> Unit) {
     AlertDialog(
@@ -60,7 +132,8 @@ fun HelpDialog(onDismiss: () -> Unit) {
                 Para("4. Auto-Sync listens through the microphone while each speaker plays alone, and measures exactly when its sound reaches the room. This catches delays Android can't see.")
                 Para("5. Still not perfect? Use Delay fine-tune on any speaker, or Clicks to line the speakers up by ear.")
                 Text("Good to know", style = MaterialTheme.typography.titleSmall)
-                Para("• How many Bluetooth speakers can play at once depends on the phone. On Galaxy phones turn on Dual audio or LE Audio (Auracast) in Bluetooth settings. You can also raise \"Maximum connected Bluetooth audio devices\" in Developer options. Wired, USB and the phone's own speaker work too.")
+                Para("• Classic Bluetooth speakers: Android plays media to one at a time, however many are connected, and no app can open a second Bluetooth stream. Galaxy phones can mirror to two with Dual audio (tick both in Media output), but their delays can't be tuned one by one there.")
+                Para("• To sync more speakers with BluemBox, give each its own output: LE Audio speakers, a USB-C Bluetooth audio transmitter that works as a USB sound card, a USB-C audio adapter cabled to a speaker's AUX input, or the phone's own speaker.")
                 Para("• The output you pick in Android's media output switcher gets Spotify directly. It can't be delayed, so it becomes the reference. It works best when that output is your slowest speaker.")
                 Para("• For Auto-Sync, keep the phone roughly in the middle of the speakers. Sound travels about 3 ms per metre.")
             }

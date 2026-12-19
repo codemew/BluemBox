@@ -125,13 +125,18 @@ fun SetupChecklistCard(
         CheckRow(Icons.Rounded.NotificationsActive, "Show what's playing (optional)", hasAccess, if (hasAccess) null else "Allow" to onGrantAccess)
         CheckRow(
             Icons.Rounded.Bluetooth,
-            when (bt) { 0 -> "Connect a Bluetooth speaker"; 1 -> "1 Bluetooth speaker connected"; else -> "$bt Bluetooth speakers connected" },
+            when {
+                state.standby.isNotEmpty() -> "${bt + state.standby.size} Bluetooth speakers connected, $bt can play"
+                bt == 0 -> "Connect a Bluetooth speaker"
+                bt == 1 -> "1 Bluetooth speaker connected"
+                else -> "$bt Bluetooth speakers connected"
+            },
             bt > 0, "Bluetooth" to onOpenBluetooth,
         )
         CheckRow(Icons.Rounded.Speaker, "$outputs speaker output${if (outputs == 1) "" else "s"} ready for the party", outputs > 1, null)
         if (bt == 1) {
             Text(
-                "Tip: turn on Dual audio or LE Audio in Bluetooth settings so Android lets more than one speaker play at once.",
+                "Tip: classic Bluetooth plays to one speaker at a time. Add LE Audio, USB or wired speakers to sync more, or tick two speakers in Media output (Dual audio) to mirror without tuning.",
                 style = MaterialTheme.typography.bodySmall, color = Party.Muted,
             )
         }

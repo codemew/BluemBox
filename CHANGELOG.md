@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.1 (2026-12-19)
+
+### Fixed
+- A second classic Bluetooth speaker that's connected but gets no audio from Android was listed as
+  "Paired but not connected". It now shows in a **Connected but not playing** card that explains why
+  and the ways to play on both: Samsung Dual audio from **Media output**, a USB-C Bluetooth transmitter or
+  AUX cable for full BluemBox sync, or LE Audio speakers.
+- The warning, the Get ready checklist, Help and the diagnostics report now name standby speakers and
+  describe the one-speaker-at-a-time Bluetooth limit accurately.
+
+### Added
+- **Media output** button that opens Android's output switcher.
+
 ## 1.0.0 (2026-12-19)
 
 First release of BluemBox: play Spotify on several speakers at once, in sync, from an Android phone.

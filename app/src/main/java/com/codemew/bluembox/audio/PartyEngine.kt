@@ -15,6 +15,7 @@ import com.codemew.bluembox.devices.ChannelMode
 import com.codemew.bluembox.devices.DeviceKind
 import com.codemew.bluembox.devices.DeviceRepository
 import com.codemew.bluembox.devices.OutputDevice
+import com.codemew.bluembox.devices.PairedSpeaker
 import com.codemew.bluembox.spotify.SpotifyBridge
 import com.codemew.bluembox.service.PartyService
 import com.codemew.bluembox.sync.AutoSync
@@ -93,6 +94,8 @@ data class PartyState(
     val loudnessDb: Map<String, Double> = emptyMap(),
     /** True right after the user matched volumes, until the next Auto-Sync. */
     val volumesMatched: Boolean = false,
+    /** Speakers connected over Bluetooth that Android gives no audio output (classic Bluetooth plays to one at a time). */
+    val standby: List<PairedSpeaker> = emptyList(),
 ) {
     val loudnessSpreadDb: Double get() = SyncMath.loudnessSpreadDb(loudnessDb.values)
     /** Playing speakers that Auto-Sync hasn't measured yet. */
@@ -404,6 +407,7 @@ class PartyEngine(
                 sleepRemainingMs = sleepRemaining?.coerceAtLeast(0),
                 loudnessDb = currentLoudness(settings),
                 volumesMatched = volumesMatched,
+                standby = devices.standby.value,
             )
         }
     }
@@ -420,8 +424,14 @@ class PartyEngine(
             }
         }
         val bt = statuses.count { it.device.kind == DeviceKind.BLUETOOTH || it.device.kind == DeviceKind.LE_AUDIO }
-        if (bt <= 1) {
-            w += "Android exposes only $bt Bluetooth audio output right now. To feed more speakers enable Samsung \"Dual audio\" / LE Audio (Auracast), or raise \"Maximum connected Bluetooth audio devices\" in Developer options."
+        val standby = devices.standby.value
+        if (standby.isNotEmpty()) {
+            val names = standby.joinToString { it.name }
+            val playing = statuses.firstOrNull { it.device.isSpotifyDirect && it.device.kind == DeviceKind.BLUETOOTH }?.displayName
+            w += "$names ${if (standby.size == 1) "is" else "are"} connected, but Android plays media to only one classic Bluetooth speaker at a time" +
+                (playing?.let { " (now $it)" } ?: "") + ". See \"Connected but not playing\" for ways to use both."
+        } else if (bt <= 1) {
+            w += "Only $bt Bluetooth audio output is available. Classic Bluetooth plays to one speaker at a time; LE Audio, USB and wired outputs can join it. See Help for details."
         }
         if (statuses.any { it.device.isSpotifyDirect } && statuses.any { it.device.isSpotifyDirect && it.directLagMs.isNaN() }) {
             w += "Run Auto-Sync so the speaker Spotify plays to directly can be measured and matched."
