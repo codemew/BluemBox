@@ -42,6 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,6 +57,7 @@ import kotlin.math.roundToInt
 @Composable
 fun SpeakerCard(s: SpeakerStatus, vm: PartyActions, expandedByDefault: Boolean) {
     var expanded by rememberSaveable(s.device.key) { mutableStateOf(expandedByDefault) }
+    val haptic = LocalHapticFeedback.current
     val direct = s.device.isSpotifyDirect
     PartyCard {
         // ---- title row ----
@@ -69,7 +72,10 @@ fun SpeakerCard(s: SpeakerStatus, vm: PartyActions, expandedByDefault: Boolean) 
                 Text(subtitle(s), style = MaterialTheme.typography.bodySmall, color = Party.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (direct) StatusPill("SPOTIFY DIRECT", Party.Green)
-            else Switch(checked = s.enabled, onCheckedChange = { vm.setEnabled(s.device.key, it) })
+            else Switch(checked = s.enabled, onCheckedChange = {
+                haptic.performHapticFeedback(if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+                vm.setEnabled(s.device.key, it)
+            })
         }
 
         // ---- status ----
@@ -100,7 +106,10 @@ fun SpeakerCard(s: SpeakerStatus, vm: PartyActions, expandedByDefault: Boolean) 
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(-10.0, -1.0, 1.0, 10.0).forEach { d ->
                         OutlinedButton(
-                            onClick = { vm.nudgeOffset(s.device.key, d) },
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                vm.nudgeOffset(s.device.key, d)
+                            },
                             contentPadding = PaddingValues(horizontal = 12.dp),
                             modifier = Modifier.heightIn(min = 40.dp).widthIn(min = 64.dp),
                         ) { Text((if (d > 0) "+" else "") + d.roundToInt() + " ms") }

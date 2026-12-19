@@ -26,6 +26,24 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import com.codemew.bluembox.ui.components.EmptySpeakersCard
+import com.codemew.bluembox.ui.components.MiniPlayerBar
+import com.codemew.bluembox.ui.components.SetupChecklistCard
+import com.codemew.bluembox.ui.components.rememberArtAccent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -87,10 +105,28 @@ fun PartyScreen(content: ContentModel, actions: PartyActions, layoutInfo: Window
     var showHelp by remember { mutableStateOf(false) }
     val density = LocalDensity.current
 
+    val accent by animateColorAsState(rememberArtAccent(content.np.art), tween(900), label = "accent")
     Surface(color = Party.Bg, contentColor = MaterialTheme.colorScheme.onSurface) {
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
+            .drawBehind {
+                // Soft glow tinted by the album art: the room "lights up" with the song.
+                drawRect(
+                    Brush.radialGradient(
+                        listOf(accent.copy(alpha = if (content.state.running) 0.30f else 0.16f), Color.Transparent),
+                        center = Offset(size.width * 0.15f, 0f),
+                        radius = maxOf(size.width, size.height) * 0.75f,
+                    )
+                )
+                drawRect(
+                    Brush.radialGradient(
+                        listOf(Party.Cyan.copy(alpha = if (content.state.running) 0.10f else 0.05f), Color.Transparent),
+                        center = Offset(size.width, size.height),
+                        radius = maxOf(size.width, size.height) * 0.6f,
+                    )
+                )
+            }
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
     ) {
         val fold = layoutInfo?.displayFeatures.orEmpty().filterIsInstance<FoldingFeature>().firstOrNull()
@@ -105,7 +141,7 @@ fun PartyScreen(content: ContentModel, actions: PartyActions, layoutInfo: Window
                 else -> PartyLayout.Compact
             }
         }
-        val a = Actions(vm = actions, onStartParty = onStartParty, onHelp = { showHelp = true })
+        val a = Actions(vm = actions, onStartParty = onStartParty, onHelp = { showHelp = true }, accent = accent)
         when (layout) {
             PartyLayout.Compact -> CompactLayout(content, a)
             is PartyLayout.TwoPane -> TwoPaneLayout(content, a, layout, maxWidth)
@@ -129,6 +165,7 @@ private class Actions(
     val vm: PartyActions,
     val onStartParty: () -> Unit,
     val onHelp: () -> Unit,
+    val accent: Color,
 )
 
 private val horizontalInsets: WindowInsets
@@ -138,18 +175,36 @@ private val horizontalInsets: WindowInsets
 
 @Composable
 private fun CompactLayout(c: ContentModel, a: Actions) {
-    LazyColumn(
-        Modifier.fillMaxSize().windowInsetsPadding(horizontalInsets),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item { Header(c.state.running, a.onHelp) }
-        warnings(c)
-        item { NowPlayingCard(c.np, c.access, c.spotifyInstalled, a.vm, large = false) }
-        item { PartyControls(c, a, compact = true) }
-        if (c.state.running) item { SyncTimelineCard(c.state) }
-        speakers(c, a)
-        item { Spacer(Modifier.height(24.dp)) }
+    val listState = rememberLazyListState()
+    // Once the big controls scroll away, a mini player keeps play/pause and the party switch under the thumb.
+    val showMini by remember { derivedStateOf { listState.firstVisibleItemIndex >= 3 } }
+    Box(Modifier.fillMaxSize().windowInsetsPadding(horizontalInsets)) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            state = listState,
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item { Header(c.state.running, a.onHelp) }
+            warnings(c)
+            item { NowPlayingCard(c.np, c.access, c.spotifyInstalled, a.vm, large = false) }
+            item { PartyControls(c, a, compact = true) }
+            setup(c, a)
+            if (c.state.running) item { SyncTimelineCard(c.state) }
+            speakers(c, a)
+        }
+        AnimatedVisibility(
+            visible = showMini,
+            enter = slideInVertically { it } + fadeIn(),
+            exit = slideOutVertically { it } + fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 10.dp, vertical = 10.dp),
+        ) {
+            MiniPlayerBar(
+                np = c.np, state = c.state, accent = a.accent,
+                onPlayPause = a.vm::playPause,
+                onParty = if (c.state.running) a.vm::stopParty else a.onStartParty,
+            )
+        }
     }
 }
 
@@ -167,6 +222,7 @@ private fun TwoPaneLayout(c: ContentModel, a: Actions, layout: PartyLayout.TwoPa
             item { Header(c.state.running, a.onHelp) }
             item { NowPlayingCard(c.np, c.access, c.spotifyInstalled, a.vm, large = true) }
             item { PartyControls(c, a, compact = false) }
+            setup(c, a)
             if (c.state.running) item { SyncTimelineCard(c.state) }
         }
         Spacer(Modifier.width(layout.gap))
@@ -183,6 +239,7 @@ private fun TwoPaneLayout(c: ContentModel, a: Actions, layout: PartyLayout.TwoPa
             }
             c.startError?.let { e -> item(span = { GridItemSpan(maxLineSpan) }) { WarningsCard(listOf(e)) } }
             item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle("Speakers", "${c.state.speakers.count { it.active }} live") }
+            if (c.state.speakers.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { EmptySpeakersCard(a.vm::openBluetoothSettings) }
             items(c.state.speakers, key = { it.device.key }) { s -> SpeakerCard(s, a.vm, expandedByDefault = true) }
             item(span = { GridItemSpan(maxLineSpan) }) { PairedSpeakersCard(c.paired, a.vm::openBluetoothSettings) }
         }
@@ -195,7 +252,7 @@ private fun TwoPaneLayout(c: ContentModel, a: Actions, layout: PartyLayout.TwoPa
 private fun TabletopLayout(c: ContentModel, a: Actions, layout: PartyLayout.Tabletop) {
     Column(Modifier.fillMaxSize().windowInsetsPadding(horizontalInsets)) {
         Row(
-            Modifier.fillMaxWidth().height(layout.topHeight).background(Party.Bg)
+            Modifier.fillMaxWidth().height(layout.topHeight)
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -211,6 +268,7 @@ private fun TabletopLayout(c: ContentModel, a: Actions, layout: PartyLayout.Tabl
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item { PartyControls(c, a, compact = true) }
+            setup(c, a)
             warnings(c)
             speakers(c, a)
         }
@@ -239,8 +297,19 @@ private fun LazyListScope.warnings(c: ContentModel) {
     if (all.isNotEmpty()) item { WarningsCard(all) }
 }
 
+private fun LazyListScope.setup(c: ContentModel, a: Actions) {
+    if (!c.state.running) item {
+        SetupChecklistCard(
+            state = c.state, spotifyInstalled = c.spotifyInstalled, hasAccess = c.access,
+            onInstallSpotify = a.vm::openSpotify, onGrantAccess = a.vm::grantSpotifyAccess,
+            onOpenBluetooth = a.vm::openBluetoothSettings,
+        )
+    }
+}
+
 private fun LazyListScope.speakers(c: ContentModel, a: Actions) {
     item { SectionTitle("Speakers", "${c.state.speakers.count { it.active }} live") }
+    if (c.state.speakers.isEmpty()) item { EmptySpeakersCard(a.vm::openBluetoothSettings) }
     items(c.state.speakers, key = { it.device.key }) { s -> SpeakerCard(s, a.vm, expandedByDefault = false) }
     item { PairedSpeakersCard(c.paired, a.vm::openBluetoothSettings) }
 }

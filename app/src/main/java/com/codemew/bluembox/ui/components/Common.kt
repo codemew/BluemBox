@@ -22,7 +22,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,19 +63,24 @@ fun Header(live: Boolean, onHelp: () -> Unit) {
             style = MaterialTheme.typography.headlineSmall,
         )
         Spacer(Modifier.width(10.dp))
-        StatusPill(if (live) "LIVE" else "OFF", if (live) Party.Green else Party.Muted)
+        StatusPill(if (live) "LIVE" else "OFF", if (live) Party.Green else Party.Muted, pulse = live)
         Spacer(Modifier.weight(1f))
         IconButton(onClick = onHelp) { Icon(Icons.AutoMirrored.Rounded.HelpOutline, "How it works") }
     }
 }
 
 @Composable
-fun StatusPill(text: String, color: Color) {
+fun StatusPill(text: String, color: Color, pulse: Boolean = false) {
+    val alpha = if (pulse) {
+        val t = rememberInfiniteTransition(label = "pulse")
+        val a by t.animateFloat(1f, 0.25f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "a")
+        a
+    } else 1f
     Row(
         Modifier.clip(CircleShape).background(color.copy(alpha = 0.14f)).padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(7.dp).clip(CircleShape).background(color))
+        Box(Modifier.size(7.dp).graphicsLayer { this.alpha = alpha }.clip(CircleShape).background(color))
         Spacer(Modifier.width(6.dp))
         Text(text, style = MaterialTheme.typography.labelSmall, color = color)
     }

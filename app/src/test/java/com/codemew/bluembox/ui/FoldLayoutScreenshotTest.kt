@@ -3,7 +3,9 @@ package com.codemew.bluembox.ui
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.media.AudioDeviceInfo
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowLayoutInfo
 import com.codemew.bluembox.audio.CalibrationState
@@ -60,12 +62,24 @@ class FoldLayoutScreenshotTest {
             ),
             calibration = CalibrationState.Done("Spotify direct: 262 ms\nSony ULT Field 1: 263 ms (+14 ms beyond Android's estimate)"),
         ),
-        np = NowPlaying(title = "Midnight Frequencies", artist = "The Wavelengths", album = "Afterglow", isPlaying = false, durationMs = 214_000, positionMs = 81_000),
+        np = NowPlaying(title = "Midnight Frequencies", artist = "The Wavelengths", album = "Afterglow", art = fakeArt(), isPlaying = false, durationMs = 214_000, positionMs = 81_000),
         access = true,
         paired = listOf(PairedSpeaker("00:11", "Marshall Emberton"), PairedSpeaker("00:22", "UE Boom 3")),
         startError = null,
         spotifyInstalled = true,
     )
+
+    /** Sunset-coloured stand-in for album art, to exercise the ambient glow. */
+    private fun fakeArt(): Bitmap {
+        val b = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(b)
+        val p = android.graphics.Paint().apply {
+            shader = android.graphics.LinearGradient(0f, 0f, 64f, 64f, 0xFFFF6B35.toInt(), 0xFFB5179E.toInt(), android.graphics.Shader.TileMode.CLAMP)
+        }
+        c.drawRect(0f, 0f, 64f, 64f, p)
+        c.drawCircle(40f, 26f, 12f, android.graphics.Paint().apply { color = 0xFFFFD166.toInt() })
+        return b
+    }
 
     private val noop = object : PartyActions {
         override fun stopParty() {}
@@ -80,6 +94,7 @@ class FoldLayoutScreenshotTest {
         override fun nudgeOffset(key: String, deltaMs: Double) {}
         override fun openBluetoothSettings() {}
         override fun grantSpotifyAccess() {}
+        override fun openSpotify() {}
         override fun playPause() {}
         override fun next() {}
         override fun previous() {}
@@ -93,10 +108,18 @@ class FoldLayoutScreenshotTest {
         override val state = state
     }
 
-    private fun shoot(name: String, qualifiers: String, layout: WindowLayoutInfo?) {
+    private fun shoot(
+        name: String, qualifiers: String, layout: WindowLayoutInfo?,
+        model: ContentModel = content, scrollTo: Int? = null,
+    ) {
         RuntimeEnvironment.setQualifiers(qualifiers)
-        rule.setContent { BluemBoxTheme { PartyScreen(content, noop, layout) {} } }
+        rule.setContent { BluemBoxTheme { PartyScreen(model, noop, layout) {} } }
         rule.waitForIdle()
+        if (scrollTo != null) {
+            rule.onNode(hasScrollToIndexAction()).performScrollToIndex(scrollTo)
+            rule.mainClock.advanceTimeBy(1000)
+            rule.waitForIdle()
+        }
         val view = rule.activity.window.decorView.rootView
         val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         view.draw(android.graphics.Canvas(bmp))
@@ -106,6 +129,13 @@ class FoldLayoutScreenshotTest {
 
     // Cover screen: ~6.5", 21:9 -> about 412 x 915 dp.
     @Test fun coverScreen() = shoot("cover", "w412dp-h915dp-xxhdpi", null)
+
+    @Test fun coverScreenBeforeParty() = shoot(
+        "cover_setup", "w412dp-h915dp-xxhdpi", null,
+        model = content.copy(state = content.state.copy(running = false, calibration = CalibrationState.Idle), access = false),
+    )
+
+    @Test fun coverScreenScrolledMiniPlayer() = shoot("cover_scrolled", "w412dp-h915dp-xxhdpi", null, scrollTo = 6)
 
     @Test fun coverScreenFullLength() = shoot("cover_full", "w412dp-h2200dp-xxhdpi", null)
 

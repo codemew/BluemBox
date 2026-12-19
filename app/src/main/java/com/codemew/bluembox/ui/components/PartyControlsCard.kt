@@ -27,7 +27,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,6 +59,7 @@ fun PartyControlsCard(
     onReset: () -> Unit,
     onSpotifyOnly: (Boolean) -> Unit,
 ) {
+    var confirmReset by rememberSaveable { mutableStateOf(false) }
     PartyCard {
         // ---- the big button ----
         val shape = RoundedCornerShape(20.dp)
@@ -59,13 +68,24 @@ fun PartyControlsCard(
             Modifier.fillMaxWidth().height(if (compact) 60.dp else 68.dp).clip(shape)
                 .clickable(role = Role.Button, onClick = if (state.running) onStop else onStart),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (state.running) Icons.Rounded.Stop else Icons.Rounded.Celebration, null)
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    if (state.running) "Stop party" else "Start party",
-                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                )
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 20.dp)) {
+                if (state.running) LiveBars(state.captureLevelDb, active = state.captureLevelDb > -55f)
+                else Icon(Icons.Rounded.Celebration, null)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f, fill = false)) {
+                    Text(
+                        if (state.running) "Stop party" else "Start party",
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                    )
+                    if (state.running) {
+                        val live = state.speakers.count { it.active }
+                        Text(
+                            "$live speaker${if (live == 1) "" else "s"} • in lock-step",
+                            style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.8f),
+                        )
+                    }
+                }
+                if (state.running) { Spacer(Modifier.width(12.dp)); Icon(Icons.Rounded.Stop, null) }
             }
         }
 
@@ -85,7 +105,7 @@ fun PartyControlsCard(
                     Spacer(Modifier.width(6.dp))
                     Text(if (state.testSignal == TestSignal.CLICKS) "Stop" else "Clicks", maxLines = 1)
                 }
-                if (!compact) OutlinedButton(onClick = onReset, enabled = !busy) {
+                if (!compact) OutlinedButton(onClick = { confirmReset = true }, enabled = !busy) {
                     Icon(Icons.Rounded.RestartAlt, "Reset sync", Modifier.size(18.dp))
                 }
             }
@@ -109,7 +129,16 @@ fun PartyControlsCard(
                 Text(
                     "Reset all sync settings",
                     style = MaterialTheme.typography.labelSmall, color = Party.Muted,
-                    modifier = Modifier.clickable(onClick = onReset),
+                    modifier = Modifier.clickable { confirmReset = true }.padding(vertical = 6.dp),
+                )
+            }
+            if (confirmReset) {
+                AlertDialog(
+                    onDismissRequest = { confirmReset = false },
+                    title = { Text("Reset sync?") },
+                    text = { Text("This forgets Auto-Sync measurements and every manual delay. Run Auto-Sync again afterwards.") },
+                    confirmButton = { TextButton(onClick = { confirmReset = false; onReset() }) { Text("Reset") } },
+                    dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } },
                 )
             }
         } else {
