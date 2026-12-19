@@ -104,6 +104,12 @@ over between the two screens.
 - **Capture permission.** Spotify must allow its audio to be captured. If Spotify is playing but no signal arrives,
   the app warns you. Turning "Capture Spotify only" off can help.
 
+## Install
+
+Download `BluemBox-1.0.0.apk` from the [latest release](https://github.com/codemew/BluemBox/releases/latest), open it
+on the phone, and allow installing from your browser or file manager when Android asks. Requires Android 13+.
+See [CHANGELOG.md](CHANGELOG.md) for what's in each version.
+
 ## Build
 
 Requirements: JDK 17+ and Android SDK 36.
@@ -114,6 +120,18 @@ Requirements: JDK 17+ and Android SDK 36.
 ```
 
 Min SDK 33 (Android 13). Target SDK 36.
+
+Release build (R8-minified, about 2.5 MB):
+
+```bash
+./gradlew assembleRelease \
+  -Pbluembox.keystore=/path/to/release.jks -Pbluembox.store_password=... \
+  -Pbluembox.key_alias=... -Pbluembox.key_password=...
+```
+
+Without those properties (or the `BLUEMBOX_KEYSTORE`, `BLUEMBOX_STORE_PASSWORD`, `BLUEMBOX_KEY_ALIAS` and
+`BLUEMBOX_KEY_PASSWORD` environment variables), the release APK is signed with the debug key. That's fine for testing,
+but use one permanent key for builds you distribute, because Android only installs an update signed with the same key.
 
 ## Code map
 
