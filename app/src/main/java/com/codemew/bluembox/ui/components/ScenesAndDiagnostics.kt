@@ -176,6 +176,7 @@ fun buildDiagnosticsReport(state: PartyState): String = buildString {
             appendLine("    latency ${f(s.measuredLatencyMs)} (min ${f(s.minLatencyMs)}, target ${f(s.targetLatencyMs)})")
             appendLine("    acoustic ${f(s.acousticOffsetMs)} | user ${f(s.userOffsetMs)} | vs party ${f(s.offsetFromPartyMs)}")
             appendLine("    jumps ${s.jumps} | underruns ${s.underruns} | drift ${f(s.driftPpm, " ppm")}")
+            appendLine("    tone bass ${f(s.bassDb, " dB")} treble ${f(s.trebleDb, " dB")} | loudness ${state.loudnessDb[s.device.key]?.let { f(it, " dB") } ?: "—"} | calibrated ${if (s.calibratedAtMs > 0) ago(s.calibratedAtMs) else "never"}")
             s.routingProblem?.let { appendLine("    routing: $it") }
             s.error?.let { appendLine("    error: $it") }
         }

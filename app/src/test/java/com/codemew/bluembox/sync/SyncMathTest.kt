@@ -71,3 +71,30 @@ class SyncMathTest {
         assertTrue(SyncMath.driftPpm(5, 0).isNaN())
     }
 }
+
+class VolumeMatchTest {
+    @Test fun quietestCeilingBecomesTarget() {
+        // A is 6 dB louder than B at equal volume; B is already at full volume -> A comes down 6 dB.
+        val out = SyncMath.matchVolumes(mapOf("A" to -20.0, "B" to -26.0), mapOf("A" to 1f, "B" to 1f))
+        assertEquals(0.501f, out.getValue("A"), 0.01f)
+        assertEquals(1f, out.getValue("B"), 1e-6f)
+    }
+
+    @Test fun quietSpeakerWithHeadroomIsTurnedUp() {
+        // B measured quieter only because its volume is at 50 %: both can meet at A's level.
+        val out = SyncMath.matchVolumes(mapOf("A" to -20.0, "B" to -26.0), mapOf("A" to 1f, "B" to 0.5f))
+        assertEquals(1f, out.getValue("A"), 1e-6f)
+        assertEquals(0.998f, out.getValue("B"), 0.01f)
+    }
+
+    @Test fun fixedDirectSpeakerCapsTarget() {
+        val out = SyncMath.matchVolumes(mapOf("A" to -20.0), mapOf("A" to 1f), fixedLevelDb = -30.0)
+        assertEquals(0.316f, out.getValue("A"), 0.01f)
+    }
+
+    @Test fun unknownLevelsIgnored() {
+        assertTrue(SyncMath.matchVolumes(mapOf("A" to Double.NaN), mapOf("A" to 1f)).isEmpty())
+        assertEquals(6.0, SyncMath.loudnessSpreadDb(listOf(-20.0, -26.0, Double.NaN)), 1e-9)
+        assertTrue(SyncMath.loudnessSpreadDb(listOf(-20.0)).isNaN())
+    }
+}

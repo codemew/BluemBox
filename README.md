@@ -47,6 +47,13 @@ Spotify ──(AudioPlaybackCapture)──► CaptureHistory (8 s ring, frame-in
    - **Rename speakers** ("Kitchen", "Left tower"). Tap the name on any speaker card.
    - **Party volume** scales every speaker at once and keeps their relative balance.
    - A **"Not calibrated"** badge and a hint appear when a playing speaker hasn't been measured by Auto-Sync yet.
+   - **Volume balance:** Auto-Sync also measures how loud each speaker is where the phone is. **Match** sets the
+     volumes so all speakers sound equally loud. Speakers can't go above 100 %, and the Spotify-direct speaker can't
+     change, so the quietest one sets the level.
+   - **Tone** per speaker: Bass (low shelf at 120 Hz) and Treble (high shelf at 6 kHz), ±12 dB, to blend small and
+     big speakers. A soft limiter keeps boosts from clipping.
+   - **Measure one speaker:** a speaker that joins later shows a "Measure" button that runs Auto-Sync for just that
+     speaker. Each card shows when it was last synced.
    - **Identify:** the megaphone button on a speaker card plays a short chime on that speaker only, so you can
      tell which physical box is which.
    - **Scenes:** save which speakers play, their channels and volumes ("Backyard", "Living room") and switch
@@ -113,7 +120,8 @@ Min SDK 33 (Android 13). Target SDK 36.
 | Path | What |
 |---|---|
 | `audio/CaptureHistory.kt` | Shared frame-indexed ring buffer and a jitter-free capture clock |
-| `audio/SpeakerSink.kt` | Per-speaker output, latency servo and drift correction |
+| `audio/SpeakerSink.kt` | Per-speaker output, latency servo, drift correction, channel mode, EQ, limiter |
+| `audio/ShelfEq.kt` | Bass/treble shelving biquads |
 | `audio/PartyEngine.kt` | Capture, sink lifecycle, party-delay target, routing-conflict detection |
 | `sync/AutoSync.kt`, `sync/Correlator.kt`, `sync/Fft.kt` | Acoustic calibration (GCC-PHAT) |
 | `sync/SyncMath.kt` | Pure party-delay arithmetic (unit-tested) |

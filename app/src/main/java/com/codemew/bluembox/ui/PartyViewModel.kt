@@ -46,6 +46,12 @@ class PartyViewModel(app: Application) : AndroidViewModel(app), PartyActions {
     override fun deleteScene(name: String) = devices.deleteScene(name)
     val scenes = devices.scenes
 
+    override fun setTone(key: String, bassDb: Double, trebleDb: Double) = devices.update(key) {
+        it.copy(bassDb = bassDb.coerceIn(-12.0, 12.0), trebleDb = trebleDb.coerceIn(-12.0, 12.0))
+    }
+    override fun measureSpeaker(key: String) = engine.runAutoSync(onlyKey = key)
+    override fun matchVolumes() = engine.matchVolumes()
+
     override fun grantSpotifyAccess() { a.startActivity(spotify.accessSettingsIntent()) }
     override fun openSpotify() = spotify.openSpotify()
     override fun playPause() = spotify.playPause()

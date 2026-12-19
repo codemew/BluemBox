@@ -167,6 +167,9 @@ class DeviceRepository(private val context: Context) {
             channelMode = prefs.getString("$key.channel", null)
                 ?.let { runCatching { ChannelMode.valueOf(it) }.getOrNull() } ?: ChannelMode.STEREO,
             nickname = prefs.getString("$key.nickname", null),
+            bassDb = prefs.getFloat("$key.bass", 0f).toDouble(),
+            trebleDb = prefs.getFloat("$key.treble", 0f).toDouble(),
+            calibratedAtMs = prefs.getLong("$key.calibratedAt", 0L),
         )
         _settings.update { it + (key to s) }
     }
@@ -179,6 +182,9 @@ class DeviceRepository(private val context: Context) {
             putFloat("$key.acoustic", s.acousticOffsetMs.toFloat())
             putFloat("$key.directLag", s.directLagMs.toFloat())
             putString("$key.channel", s.channelMode.name)
+            putFloat("$key.bass", s.bassDb.toFloat())
+            putFloat("$key.treble", s.trebleDb.toFloat())
+            putLong("$key.calibratedAt", s.calibratedAtMs)
             if (s.nickname.isNullOrBlank()) remove("$key.nickname") else putString("$key.nickname", s.nickname)
         }
     }

@@ -52,11 +52,14 @@ class FoldLayoutScreenshotTest {
         measuredLatencyMs = lat, targetLatencyMs = 248.0, minLatencyMs = 151.0,
         arrivalMs = 262.0 + offset, offsetFromPartyMs = offset, atFloor = false, hasTimestamps = true,
         routingProblem = null, error = null,
+        bassDb = if (channel == com.codemew.bluembox.devices.ChannelMode.LEFT) 4.0 else 0.0,
+        calibratedAtMs = if (calibrated) System.currentTimeMillis() - 7 * 60_000L else 0L,
     )
 
     private val content = ContentModel(
         state = PartyState(
             running = true, captureLevelDb = -14f, partyLagMs = 262.0, masterVolume = 0.8f, sleepRemainingMs = 42 * 60_000L,
+            loudnessDb = mapOf("k-Sony ULT Field 1" to -18.0, "k-Galaxy Buds Core" to -24.5),
             speakers = listOf(
                 speaker("JBL Flip 6", DeviceKind.BLUETOOTH, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, direct = true, offset = 0.0),
                 speaker("Sony ULT Field 1", DeviceKind.BLUETOOTH, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, offset = 0.8, nickname = "Left tower", channel = com.codemew.bluembox.devices.ChannelMode.LEFT),
@@ -106,6 +109,9 @@ class FoldLayoutScreenshotTest {
         override fun rename(key: String, name: String) {}
         override fun setMasterVolume(v: Float) {}
         override fun setSleepTimer(minutes: Int?) {}
+        override fun setTone(key: String, bassDb: Double, trebleDb: Double) {}
+        override fun measureSpeaker(key: String) {}
+        override fun matchVolumes() {}
         override fun identify(key: String) {}
         override fun saveScene(name: String) {}
         override fun applyScene(name: String) {}
@@ -158,6 +164,11 @@ class FoldLayoutScreenshotTest {
     @Test fun innerScreenFlat() = shoot(
         "inner_flat", "w884dp-h832dp-xhdpi",
         WindowLayoutInfo(listOf(fold(Rect(884, 0, 884, 1664), FoldingFeature.Orientation.VERTICAL, FoldingFeature.State.FLAT))),
+    )
+
+    @Test fun innerScreenFullLength() = shoot(
+        "inner_full", "w884dp-h2000dp-xhdpi",
+        WindowLayoutInfo(listOf(fold(Rect(884, 0, 884, 4000), FoldingFeature.Orientation.VERTICAL, FoldingFeature.State.FLAT))),
     )
 
     // Half folded, landscape on a table (Flex mode): hinge across the middle.

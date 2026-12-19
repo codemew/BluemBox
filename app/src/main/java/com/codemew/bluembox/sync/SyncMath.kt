@@ -1,6 +1,7 @@
 package com.codemew.bluembox.sync
 
 import kotlin.math.max
+import kotlin.math.pow
 
 /**
  * The pure arithmetic behind the party delay, kept free of Android types so it can be unit-tested.
@@ -55,6 +56,28 @@ object SyncMath {
     /** Volume multiplier for the last [fadeMs] before a sleep timer ends. */
     fun sleepFade(remainingMs: Long, fadeMs: Long = 15_000L): Float =
         if (remainingMs >= fadeMs) 1f else (remainingMs.coerceAtLeast(0L).toFloat() / fadeMs)
+
+    /**
+     * Loudness matching. [levelsDb] is how loud each speaker measured at the mic at its current [volumes]
+     * (0..1). Speakers can only go as loud as volume 1.0 allows, and a speaker Spotify plays to directly
+     * ([fixedLevelDb]) can't be changed at all, so the common target is the quietest of those ceilings.
+     * Returns the new volume for every speaker that had a level.
+     */
+    fun matchVolumes(levelsDb: Map<String, Double>, volumes: Map<String, Float>, fixedLevelDb: Double? = null): Map<String, Float> {
+        val usable = levelsDb.filter { (k, l) -> !l.isNaN() && (volumes[k] ?: 0f) > 0.001f }
+        if (usable.isEmpty()) return emptyMap()
+        var target = usable.minOf { (k, l) -> l - 20 * kotlin.math.log10(volumes.getValue(k).toDouble()) }
+        if (fixedLevelDb != null && !fixedLevelDb.isNaN()) target = minOf(target, fixedLevelDb)
+        return usable.mapValues { (k, l) ->
+            (volumes.getValue(k) * 10.0.pow((target - l) / 20)).toFloat().coerceIn(0.02f, 1f)
+        }
+    }
+
+    /** Largest loudness difference between speakers, in dB (NaN with fewer than two). */
+    fun loudnessSpreadDb(levelsDb: Collection<Double>): Double {
+        val v = levelsDb.filter { !it.isNaN() }
+        return if (v.size < 2) Double.NaN else v.max() - v.min()
+    }
 
     /** Clock drift implied by the servo's micro-resampling: frames added (-) or dropped (+) per million. */
     fun driftPpm(netCorrectionFrames: Long, framesWritten: Long): Double =
