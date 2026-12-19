@@ -6,6 +6,7 @@ import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import com.codemew.bluembox.BluemBoxApp
 import com.codemew.bluembox.audio.TestSignal
+import com.codemew.bluembox.devices.ChannelMode
 import com.codemew.bluembox.service.PartyService
 
 class PartyViewModel(app: Application) : AndroidViewModel(app), PartyActions {
@@ -33,6 +34,10 @@ class PartyViewModel(app: Application) : AndroidViewModel(app), PartyActions {
     override fun setVolume(key: String, v: Float) = devices.update(key) { it.copy(volume = v) }
     override fun setOffset(key: String, ms: Double) = devices.update(key) { it.copy(userOffsetMs = ms.coerceIn(-MAX_OFFSET, MAX_OFFSET)) }
     override fun nudgeOffset(key: String, deltaMs: Double) = setOffset(key, devices.settingsFor(key).userOffsetMs + deltaMs)
+
+    override fun setChannelMode(key: String, mode: ChannelMode) = devices.update(key) { it.copy(channelMode = mode) }
+    override fun rename(key: String, name: String) = devices.update(key) { it.copy(nickname = name.trim().take(32).ifEmpty { null }) }
+    override fun setMasterVolume(v: Float) { engine.masterVolume = v }
 
     override fun grantSpotifyAccess() { a.startActivity(spotify.accessSettingsIntent()) }
     override fun openSpotify() = spotify.openSpotify()

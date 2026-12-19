@@ -7,6 +7,7 @@ import android.media.AudioTimestamp
 import android.media.AudioTrack
 import android.os.Process
 import android.util.Log
+import com.codemew.bluembox.devices.ChannelMode
 import kotlin.math.abs
 import kotlin.math.floor
 
@@ -29,6 +30,7 @@ class SpeakerSink(
 ) {
     @Volatile var targetLatencyMs: Double = initialTargetMs
     @Volatile var volume: Float = 1f
+    @Volatile var channelMode: ChannelMode = ChannelMode.STEREO
     /** Used by Auto-Sync to solo speakers. */
     @Volatile var muted: Boolean = false
 
@@ -215,6 +217,15 @@ class SpeakerSink(
                 out[i * 2] *= g; out[i * 2 + 1] *= g
             }
             gain = targetGain
+            when (channelMode) {
+                ChannelMode.STEREO -> Unit
+                ChannelMode.LEFT -> for (i in 0 until block) out[i * 2 + 1] = out[i * 2]
+                ChannelMode.RIGHT -> for (i in 0 until block) out[i * 2] = out[i * 2 + 1]
+                ChannelMode.MONO -> for (i in 0 until block) {
+                    val m = (out[i * 2] + out[i * 2 + 1]) * 0.5f
+                    out[i * 2] = m; out[i * 2 + 1] = m
+                }
+            }
 
             val idx = (blocksWritten % mapSize).toInt()
             mapCursor[idx] = cursor

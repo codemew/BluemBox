@@ -42,9 +42,12 @@ class FoldLayoutScreenshotTest {
     private fun speaker(
         name: String, kind: DeviceKind, type: Int, direct: Boolean = false, enabled: Boolean = true,
         offset: Double = Double.NaN, user: Double = 0.0, lat: Double = 180.0,
+        nickname: String? = null, channel: com.codemew.bluembox.devices.ChannelMode = com.codemew.bluembox.devices.ChannelMode.STEREO,
+        calibrated: Boolean = true,
     ) = SpeakerStatus(
         device = OutputDevice("k-$name", name, kind, dev(type, name), direct),
-        enabled = enabled, volume = 0.85f, userOffsetMs = user, acousticOffsetMs = 14.0,
+        displayName = nickname ?: name, channelMode = channel,
+        enabled = enabled, volume = 0.85f, userOffsetMs = user, acousticOffsetMs = if (calibrated) 14.0 else Double.NaN,
         directLagMs = if (direct) 262.0 else Double.NaN, active = enabled,
         measuredLatencyMs = lat, targetLatencyMs = 248.0, minLatencyMs = 151.0,
         arrivalMs = 262.0 + offset, offsetFromPartyMs = offset, atFloor = false, hasTimestamps = true,
@@ -53,11 +56,11 @@ class FoldLayoutScreenshotTest {
 
     private val content = ContentModel(
         state = PartyState(
-            running = true, captureLevelDb = -14f, partyLagMs = 262.0,
+            running = true, captureLevelDb = -14f, partyLagMs = 262.0, masterVolume = 0.8f,
             speakers = listOf(
                 speaker("JBL Flip 6", DeviceKind.BLUETOOTH, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, direct = true, offset = 0.0),
-                speaker("Sony ULT Field 1", DeviceKind.BLUETOOTH, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, offset = 0.8),
-                speaker("Galaxy Buds Core", DeviceKind.LE_AUDIO, AudioDeviceInfo.TYPE_BLE_HEADSET, offset = 7.0, user = 6.0),
+                speaker("Sony ULT Field 1", DeviceKind.BLUETOOTH, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, offset = 0.8, nickname = "Left tower", channel = com.codemew.bluembox.devices.ChannelMode.LEFT),
+                speaker("Galaxy Buds Core", DeviceKind.LE_AUDIO, AudioDeviceInfo.TYPE_BLE_HEADSET, offset = 7.0, user = 6.0, calibrated = false),
                 speaker("Phone speaker", DeviceKind.PHONE_SPEAKER, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, enabled = false),
             ),
             calibration = CalibrationState.Done("Spotify direct: 262 ms\nSony ULT Field 1: 263 ms (+14 ms beyond Android's estimate)"),
@@ -95,6 +98,9 @@ class FoldLayoutScreenshotTest {
         override fun openBluetoothSettings() {}
         override fun grantSpotifyAccess() {}
         override fun openSpotify() {}
+        override fun setChannelMode(key: String, mode: com.codemew.bluembox.devices.ChannelMode) {}
+        override fun rename(key: String, name: String) {}
+        override fun setMasterVolume(v: Float) {}
         override fun playPause() {}
         override fun next() {}
         override fun previous() {}

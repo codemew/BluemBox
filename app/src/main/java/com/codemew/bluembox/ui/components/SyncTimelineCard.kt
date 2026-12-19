@@ -54,10 +54,10 @@ fun SyncTimelineCard(state: PartyState, modifier: Modifier = Modifier) {
                 val color = syncColor(off)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.semantics { contentDescription = "${s.device.name} ${fmtMs(off, true)} from the beat" },
+                    modifier = Modifier.semantics { contentDescription = "${s.displayName} ${fmtMs(off, true)} from the beat" },
                 ) {
                     Text(
-                        s.device.name, style = MaterialTheme.typography.bodySmall,
+                        s.displayName, style = MaterialTheme.typography.bodySmall,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(92.dp),
                     )
                     Box(Modifier.weight(1f).height(22.dp)) {

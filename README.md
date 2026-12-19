@@ -41,7 +41,15 @@ Spotify ──(AudioPlaybackCapture)──► CaptureHistory (8 s ring, frame-in
      itself is the test signal. With nothing playing, a short, quiet noise probe is used instead.
    - **Manual fine-tune.** Each speaker has a ±400 ms slider, ±1/±10 ms nudge buttons, and a **Click test** mode
      (clicks twice a second on all speakers) for lining speakers up by ear.
-4. **Spotify controls.** If you allow notification access, the app shows the current track and controls Spotify's media
+4. **Party features.**
+   - **Channel mode** per speaker (Stereo / Left / Right / Mono). Set one speaker to Left and another to Right for a
+     stereo pair, or use Mono for a speaker in another room.
+   - **Rename speakers** ("Kitchen", "Left tower"). Tap the name on any speaker card.
+   - **Party volume** scales every speaker at once and keeps their relative balance.
+   - A **"Not calibrated"** badge and a hint appear when a playing speaker hasn't been measured by Auto-Sync yet.
+   - **Quick Settings tile** ("Party mode") and a long-press **app shortcut** ("Start party") start or stop the party
+     in one tap. This is handy on the Fold's cover screen.
+5. **Spotify controls.** If you allow notification access, the app shows the current track and controls Spotify's media
    session (play/pause/skip). The music always comes from the Spotify app itself.
 
 ## Galaxy Z Fold layouts
@@ -103,4 +111,5 @@ Min SDK 33 (Android 13). Target SDK 36.
 | `devices/DeviceRepository.kt` | Output discovery, the Spotify-direct route, saved per-speaker settings |
 | `spotify/SpotifyBridge.kt` | Now playing and transport controls through Spotify's media session |
 | `service/PartyService.kt` | Foreground service (media projection and playback) |
+| `service/PartyTileService.kt` | Quick Settings tile |
 | `ui/` | Compose UI: `PartyApp.kt` (fold-aware layouts) and `components/` |

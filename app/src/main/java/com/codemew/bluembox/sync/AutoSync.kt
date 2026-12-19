@@ -74,7 +74,8 @@ class AutoSync(
             }
             for ((key, sink) in sinks) {
                 step++
-                val name = engine.devices.outputs.value.firstOrNull { it.key == key }?.name ?: sink.device.productName.toString()
+                val name = engine.devices.settingsFor(key).nickname?.takeIf { it.isNotBlank() }
+                    ?: engine.devices.outputs.value.firstOrNull { it.key == key }?.name ?: sink.device.productName.toString()
                 report(CalibrationState.Running(step, total, "Listening to $name"))
                 engine.soloKey = key
                 phases += listen(key, name)

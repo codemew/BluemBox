@@ -87,6 +87,11 @@ class DeviceRepository(private val context: Context) {
         }
     }
 
+    /** Party-wide volume multiplier (0..1). */
+    var masterVolume: Float
+        get() = prefs.getFloat("master.volume", 1f)
+        set(v) { prefs.edit { putFloat("master.volume", v.coerceIn(0f, 1f)) } }
+
     fun settingsFor(key: String): SpeakerSettings = _settings.value[key] ?: SpeakerSettings()
 
     private fun ensureLoaded(key: String, kind: DeviceKind) {
@@ -98,6 +103,9 @@ class DeviceRepository(private val context: Context) {
             volume = prefs.getFloat("$key.volume", 1f),
             acousticOffsetMs = prefs.getFloat("$key.acoustic", Float.NaN).toDouble(),
             directLagMs = prefs.getFloat("$key.directLag", Float.NaN).toDouble(),
+            channelMode = prefs.getString("$key.channel", null)
+                ?.let { runCatching { ChannelMode.valueOf(it) }.getOrNull() } ?: ChannelMode.STEREO,
+            nickname = prefs.getString("$key.nickname", null),
         )
         _settings.update { it + (key to s) }
     }
@@ -109,6 +117,8 @@ class DeviceRepository(private val context: Context) {
             putFloat("$key.volume", s.volume)
             putFloat("$key.acoustic", s.acousticOffsetMs.toFloat())
             putFloat("$key.directLag", s.directLagMs.toFloat())
+            putString("$key.channel", s.channelMode.name)
+            if (s.nickname.isNullOrBlank()) remove("$key.nickname") else putString("$key.nickname", s.nickname)
         }
     }
 

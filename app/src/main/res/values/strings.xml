@@ -3,6 +3,9 @@
     <string name="notif_channel">Party engine</string>
     <string name="notif_title">Party mode is on</string>
     <string name="notif_stop">Stop</string>
+    <string name="tile_label">Party mode</string>
+    <string name="shortcut_start_short">Start party</string>
+    <string name="shortcut_start_long">Start the BluemBox party</string>
     <plurals name="notif_text">
         <item quantity="one">Sending Spotify to %1$d speaker</item>
         <item quantity="other">Sending Spotify to %1$d speakers</item>

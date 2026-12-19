@@ -42,6 +42,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.SurroundSound
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import com.codemew.bluembox.devices.ChannelMode
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -58,6 +72,8 @@ import kotlin.math.roundToInt
 fun SpeakerCard(s: SpeakerStatus, vm: PartyActions, expandedByDefault: Boolean) {
     var expanded by rememberSaveable(s.device.key) { mutableStateOf(expandedByDefault) }
     val haptic = LocalHapticFeedback.current
+    var renaming by rememberSaveable(s.device.key) { mutableStateOf(false) }
+    if (renaming) RenameDialog(s, onDismiss = { renaming = false }) { vm.rename(s.device.key, it); renaming = false }
     val direct = s.device.isSpotifyDirect
     PartyCard {
         // ---- title row ----
@@ -67,9 +83,20 @@ fun SpeakerCard(s: SpeakerStatus, vm: PartyActions, expandedByDefault: Boolean) 
                     .background(if (s.active) Party.Violet.copy(alpha = 0.25f) else Party.SurfaceHigh),
                 contentAlignment = Alignment.Center,
             ) { Icon(iconFor(s.device.kind), null, tint = if (s.active) Party.Violet else Party.Muted) }
-            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text(s.device.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(subtitle(s), style = MaterialTheme.typography.bodySmall, color = Party.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(
+                Modifier.weight(1f).padding(start = 12.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClickLabel = "Rename") { renaming = true },
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        s.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Icon(Icons.Rounded.Edit, null, tint = Party.Muted, modifier = Modifier.padding(start = 6.dp).size(14.dp))
+                }
+                Text(
+                    if (s.displayName != s.device.name) "${s.device.name} • ${subtitle(s)}" else subtitle(s), style = MaterialTheme.typography.bodySmall, color = Party.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (direct) StatusPill("SPOTIFY DIRECT", Party.Green)
             else Switch(checked = s.enabled, onCheckedChange = {
@@ -79,7 +106,14 @@ fun SpeakerCard(s: SpeakerStatus, vm: PartyActions, expandedByDefault: Boolean) 
         }
 
         // ---- status ----
-        statusLine(s)?.let { (text, color) -> Text(text, style = MaterialTheme.typography.bodySmall, color = color) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            statusLine(s)?.let { (text, color) ->
+                Text(text, style = MaterialTheme.typography.bodySmall, color = color, modifier = Modifier.weight(1f))
+            } ?: Spacer(Modifier.weight(1f))
+            if (s.active && (if (direct) s.directLagMs.isNaN() else s.acousticOffsetMs.isNaN())) {
+                StatusPill("NOT CALIBRATED", Party.Amber)
+            }
+        }
 
         if (direct) {
             Text(
@@ -91,8 +125,12 @@ fun SpeakerCard(s: SpeakerStatus, vm: PartyActions, expandedByDefault: Boolean) 
         }
         if (!s.enabled) return@PartyCard
 
-        // ---- volume ----
+        // ---- volume & channel ----
         VolumeRow(s.volume) { vm.setVolume(s.device.key, it) }
+        ChannelRow(s.channelMode) {
+            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            vm.setChannelMode(s.device.key, it)
+        }
 
         // ---- delay fine-tune ----
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }) {
@@ -131,6 +169,48 @@ fun SpeakerCard(s: SpeakerStatus, vm: PartyActions, expandedByDefault: Boolean) 
 }
 
 @Composable
+private fun ChannelRow(mode: ChannelMode, onChange: (ChannelMode) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Icon(Icons.Rounded.SurroundSound, "Channel", tint = Party.Muted, modifier = Modifier.size(20.dp))
+        ChannelMode.entries.forEach { m ->
+            FilterChip(
+                selected = m == mode,
+                onClick = { onChange(m) },
+                label = { Text(m.label, maxLines = 1) },
+                modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Party.Violet.copy(alpha = 0.3f),
+                    selectedLabelColor = MaterialTheme.colorScheme.onSurface,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun RenameDialog(s: SpeakerStatus, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var text by rememberSaveable { mutableStateOf(if (s.displayName != s.device.name) s.displayName else "") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Name this speaker") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = text, onValueChange = { text = it.take(32) }, singleLine = true,
+                    placeholder = { Text(s.device.name) },
+                    label = { Text("e.g. Kitchen, Left tower") },
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { onSave(text) }),
+                )
+                Text("Leave empty to use \"${s.device.name}\".", style = MaterialTheme.typography.bodySmall, color = Party.Muted)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(text) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
 private fun VolumeRow(volume: Float, onChange: (Float) -> Unit) {
     var local by remember(volume) { mutableFloatStateOf(volume) }
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -159,7 +239,7 @@ private fun OffsetSlider(offset: Double, onChange: (Double) -> Unit) {
 @Composable
 private fun Details(s: SpeakerStatus) {
     Column(
-        Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).background(Party.SurfaceHigh).padding(12.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Party.SurfaceHigh).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         DetailRow("Android-reported latency", fmtMs(s.measuredLatencyMs) + if (!s.hasTimestamps && s.active) " (est.)" else "")
