@@ -1,0 +1,40 @@
+# Changelog
+
+## 1.0.0 (2026-12-19)
+
+First release of BluemBox: play Spotify on several speakers at once, in sync, from an Android phone.
+Layouts are built for the Galaxy Z Fold.
+
+### Playback and sync
+- Captures what Spotify plays (Android `AudioPlaybackCapture`) and streams it to every output Android exposes:
+  Bluetooth A2DP, LE Audio / Auracast, wired, USB and the phone speaker.
+- **Automatic latency lock:** each speaker's real latency is read continuously from Android and held on one shared
+  party delay. Clock drift is corrected with an inaudible micro-resample, so speakers stay together for hours.
+- **Auto-Sync:** the phone's mic listens to each speaker alone and cross-correlates it against the song (GCC-PHAT)
+  to measure arrival time to well under a millisecond. It uses a quiet noise probe when nothing is playing.
+  You can measure one speaker or all of them.
+- **Manual fine-tune** of ±400 ms per speaker with 1 ms / 10 ms nudges, and a **click test** for lining up by ear.
+- **Volume balance:** Auto-Sync also measures loudness at the phone, and **Match** evens the speakers out.
+- Handles the speaker Android already plays Spotify to ("Spotify direct") as the reference the others align to.
+
+### Party features
+- Per-speaker **channel mode** (Stereo / Left / Right / Mono) for stereo pairs.
+- Per-speaker **bass / treble** (±12 dB) with a soft limiter.
+- **Rename** speakers, **identify** a speaker with a chime, and save **scenes** of speaker setups.
+- **Party volume**, a **sleep timer** that fades out and stops, and a smooth fade when the party ends.
+- Spotify now-playing and play/pause/skip, through Spotify's media session.
+- **Quick Settings tile** and a long-press **app shortcut** to start the party.
+- **Diagnostics** panel with a copyable report (routing, latency, servo jumps, underruns, drift).
+
+### Galaxy Z Fold
+- **Cover screen:** one column with a pinned mini player.
+- **Inner screen:** two panes split at the hinge.
+- **Flex mode (half-folded on a table):** a "stage" on the top half and controls on the bottom.
+- Folding and unfolding keeps playback and UI state.
+
+### Known limits
+- How many Bluetooth speakers can play at once is decided by the phone. Classic Bluetooth usually allows one
+  active device; Samsung Dual audio and LE Audio allow more.
+- The output selected in Android's media switcher plays Spotify directly and can't be delayed.
+  It works best when that output is your slowest speaker.
+- Not yet verified on physical hardware. Please attach the Diagnostics report to any bug report.

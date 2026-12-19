@@ -18,10 +18,26 @@ android {
         versionName = "1.0.0"
     }
 
+    // Release signing: pass a real key with -Pbluembox.keystore=... (or BLUEMBOX_KEYSTORE etc. env vars).
+    // Without one, release builds are signed with the debug key so the APK still installs for testing.
+    fun secret(name: String): String? =
+        providers.gradleProperty("bluembox.$name").orNull ?: System.getenv("BLUEMBOX_${name.uppercase()}")
+    val releaseKeystore = secret("keystore")
+    signingConfigs {
+        if (releaseKeystore != null) create("release") {
+            storeFile = file(releaseKeystore)
+            storePassword = secret("store_password")
+            keyAlias = secret("key_alias")
+            keyPassword = secret("key_password")
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = if (releaseKeystore != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
     }
     compileOptions {
