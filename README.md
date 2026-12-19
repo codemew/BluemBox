@@ -147,8 +147,8 @@ but use one permanent key for builds you distribute, because Android only instal
 ### Publishing a release
 
 The **Release** workflow (`.github/workflows/release.yml`) tests, builds and publishes a GitHub release with the APK
-attached. Open **Actions → Release → Run workflow**, enter the version (it must match `versionName` and a
-`## <version>` heading in `CHANGELOG.md`) and run it. It creates the `v<version>` tag on the selected branch.
+attached. Open **Actions → Release → Run workflow** and run it. Leave the version empty to release the app's
+current `versionName`; `CHANGELOG.md` must have a matching `## <version>` heading. It creates the `v<version>` tag on the selected branch.
 To sign with your own key, add the repository secrets `BLUEMBOX_KEYSTORE_BASE64` (output of `base64 -w0 release.jks`),
 `BLUEMBOX_STORE_PASSWORD`, `BLUEMBOX_KEY_ALIAS` and `BLUEMBOX_KEY_PASSWORD`; without them it uses a debug key.
 
