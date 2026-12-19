@@ -1,0 +1,20 @@
+package com.codemew.bluembox.ui
+
+/** Everything the party screen can ask for. Implemented by [PartyViewModel]; faked in screenshot tests. */
+interface PartyActions {
+    fun stopParty()
+    fun autoSync()
+    fun cancelAutoSync()
+    fun resetSync()
+    fun toggleClicks()
+    fun setSpotifyOnly(v: Boolean)
+    fun setEnabled(key: String, v: Boolean)
+    fun setVolume(key: String, v: Float)
+    fun setOffset(key: String, ms: Double)
+    fun nudgeOffset(key: String, deltaMs: Double)
+    fun openBluetoothSettings()
+    fun grantSpotifyAccess()
+    fun playPause()
+    fun next()
+    fun previous()
+}

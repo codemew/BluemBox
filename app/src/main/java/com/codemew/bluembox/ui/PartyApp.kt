@@ -1,0 +1,246 @@
+package com.codemew.bluembox.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.window.layout.FoldingFeature
+import androidx.window.layout.WindowLayoutInfo
+import com.codemew.bluembox.audio.PartyState
+import com.codemew.bluembox.devices.PairedSpeaker
+import com.codemew.bluembox.spotify.NowPlaying
+import com.codemew.bluembox.ui.components.HelpDialog
+import com.codemew.bluembox.ui.components.Header
+import com.codemew.bluembox.ui.components.NowPlayingCard
+import com.codemew.bluembox.ui.components.PairedSpeakersCard
+import com.codemew.bluembox.ui.components.PartyControlsCard
+import com.codemew.bluembox.ui.components.SectionTitle
+import com.codemew.bluembox.ui.components.SpeakerCard
+import com.codemew.bluembox.ui.components.SyncTimelineCard
+import com.codemew.bluembox.ui.components.WarningsCard
+import com.codemew.bluembox.ui.theme.Party
+
+/**
+ * How the screen is arranged. Galaxy Z Fold:
+ *  - Cover screen (~ 6.5", tall & narrow)  -> [Compact]   one scrolling column, thumb-reachable controls
+ *  - Inner screen open flat (~ 8")          -> [TwoPane]   party/now-playing pane + speaker grid, split at the hinge
+ *  - Inner screen half-folded like a book   -> [TwoPane]   same, each pane on its own half
+ *  - Half-folded on a table (Flex Mode)     -> [Tabletop]  stage on the top half, controls on the bottom half
+ */
+sealed interface PartyLayout {
+    data object Compact : PartyLayout
+    data class TwoPane(val firstPaneWidth: Dp?, val gap: Dp) : PartyLayout
+    data class Tabletop(val topHeight: Dp, val gap: Dp) : PartyLayout
+}
+
+@Composable
+fun PartyApp(vm: PartyViewModel, layoutInfo: WindowLayoutInfo?, onStartParty: () -> Unit) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    val np by vm.nowPlaying.collectAsStateWithLifecycle()
+    val access by vm.spotifyAccess.collectAsStateWithLifecycle()
+    val paired by vm.paired.collectAsStateWithLifecycle()
+    val startError by vm.startError.collectAsStateWithLifecycle()
+    PartyScreen(
+        content = ContentModel(state, np, access, paired, startError, vm.spotify.isInstalled),
+        actions = vm,
+        layoutInfo = layoutInfo,
+        onStartParty = onStartParty,
+    )
+}
+
+@Composable
+fun PartyScreen(content: ContentModel, actions: PartyActions, layoutInfo: WindowLayoutInfo?, onStartParty: () -> Unit) {
+    var showHelp by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+
+    Surface(color = Party.Bg, contentColor = MaterialTheme.colorScheme.onSurface) {
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
+    ) {
+        val fold = layoutInfo?.displayFeatures.orEmpty().filterIsInstance<FoldingFeature>().firstOrNull()
+        val layout: PartyLayout = with(density) {
+            when {
+                fold != null && fold.orientation == FoldingFeature.Orientation.HORIZONTAL &&
+                    fold.state == FoldingFeature.State.HALF_OPENED ->
+                    PartyLayout.Tabletop(fold.bounds.top.toDp(), (fold.bounds.height().toDp()).coerceAtLeast(16.dp))
+                fold != null && fold.orientation == FoldingFeature.Orientation.VERTICAL && maxWidth >= 560.dp ->
+                    PartyLayout.TwoPane(fold.bounds.left.toDp(), fold.bounds.width().toDp().coerceAtLeast(24.dp))
+                maxWidth >= 600.dp -> PartyLayout.TwoPane(null, 24.dp)
+                else -> PartyLayout.Compact
+            }
+        }
+        val a = Actions(vm = actions, onStartParty = onStartParty, onHelp = { showHelp = true })
+        when (layout) {
+            PartyLayout.Compact -> CompactLayout(content, a)
+            is PartyLayout.TwoPane -> TwoPaneLayout(content, a, layout, maxWidth)
+            is PartyLayout.Tabletop -> TabletopLayout(content, a, layout)
+        }
+    }
+    }
+    if (showHelp) HelpDialog { showHelp = false }
+}
+
+data class ContentModel(
+    val state: PartyState,
+    val np: NowPlaying,
+    val access: Boolean,
+    val paired: List<PairedSpeaker>,
+    val startError: String?,
+    val spotifyInstalled: Boolean,
+)
+
+private class Actions(
+    val vm: PartyActions,
+    val onStartParty: () -> Unit,
+    val onHelp: () -> Unit,
+)
+
+private val horizontalInsets: WindowInsets
+    @Composable get() = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+
+// ---------------------------------------------------------------- Cover screen
+
+@Composable
+private fun CompactLayout(c: ContentModel, a: Actions) {
+    LazyColumn(
+        Modifier.fillMaxSize().windowInsetsPadding(horizontalInsets),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item { Header(c.state.running, a.onHelp) }
+        warnings(c)
+        item { NowPlayingCard(c.np, c.access, c.spotifyInstalled, a.vm, large = false) }
+        item { PartyControls(c, a, compact = true) }
+        if (c.state.running) item { SyncTimelineCard(c.state) }
+        speakers(c, a)
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+// ---------------------------------------------------------------- Inner screen
+
+@Composable
+private fun TwoPaneLayout(c: ContentModel, a: Actions, layout: PartyLayout.TwoPane, totalWidth: Dp) {
+    val first = (layout.firstPaneWidth ?: (totalWidth * 0.42f)).coerceIn(300.dp, totalWidth - 300.dp)
+    Row(Modifier.fillMaxSize().windowInsetsPadding(horizontalInsets)) {
+        LazyColumn(
+            Modifier.width(first).fillMaxHeight(),
+            contentPadding = PaddingValues(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            item { Header(c.state.running, a.onHelp) }
+            item { NowPlayingCard(c.np, c.access, c.spotifyInstalled, a.vm, large = true) }
+            item { PartyControls(c, a, compact = false) }
+            if (c.state.running) item { SyncTimelineCard(c.state) }
+        }
+        Spacer(Modifier.width(layout.gap))
+        val rightWidth = totalWidth - first - layout.gap
+        LazyVerticalGrid(
+            columns = if (rightWidth >= 640.dp) GridCells.Fixed(2) else GridCells.Fixed(1),
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+            contentPadding = PaddingValues(start = 12.dp, end = 20.dp, top = 12.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            c.state.warnings.takeIf { it.isNotEmpty() }?.let { w ->
+                item(span = { GridItemSpan(maxLineSpan) }) { WarningsCard(w) }
+            }
+            c.startError?.let { e -> item(span = { GridItemSpan(maxLineSpan) }) { WarningsCard(listOf(e)) } }
+            item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle("Speakers", "${c.state.speakers.count { it.active }} live") }
+            items(c.state.speakers, key = { it.device.key }) { s -> SpeakerCard(s, a.vm, expandedByDefault = true) }
+            item(span = { GridItemSpan(maxLineSpan) }) { PairedSpeakersCard(c.paired, a.vm::openBluetoothSettings) }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Flex mode (half folded on a table)
+
+@Composable
+private fun TabletopLayout(c: ContentModel, a: Actions, layout: PartyLayout.Tabletop) {
+    Column(Modifier.fillMaxSize().windowInsetsPadding(horizontalInsets)) {
+        Row(
+            Modifier.fillMaxWidth().height(layout.topHeight).background(Party.Bg)
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                NowPlayingCard(c.np, c.access, c.spotifyInstalled, a.vm, large = false, stage = true)
+            }
+            if (c.state.running) Box(Modifier.weight(1f).fillMaxHeight()) { SyncTimelineCard(c.state, Modifier.fillMaxHeight()) }
+        }
+        Spacer(Modifier.height(layout.gap))
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item { PartyControls(c, a, compact = true) }
+            warnings(c)
+            speakers(c, a)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- shared pieces
+
+@Composable
+private fun PartyControls(c: ContentModel, a: Actions, compact: Boolean) {
+    PartyControlsCard(
+        state = c.state,
+        compact = compact,
+        onStart = a.onStartParty,
+        onStop = a.vm::stopParty,
+        onAutoSync = a.vm::autoSync,
+        onCancelAutoSync = a.vm::cancelAutoSync,
+        onClicks = a.vm::toggleClicks,
+        onReset = a.vm::resetSync,
+        onSpotifyOnly = a.vm::setSpotifyOnly,
+    )
+}
+
+private fun LazyListScope.warnings(c: ContentModel) {
+    val all = listOfNotNull(c.startError) + c.state.warnings
+    if (all.isNotEmpty()) item { WarningsCard(all) }
+}
+
+private fun LazyListScope.speakers(c: ContentModel, a: Actions) {
+    item { SectionTitle("Speakers", "${c.state.speakers.count { it.active }} live") }
+    items(c.state.speakers, key = { it.device.key }) { s -> SpeakerCard(s, a.vm, expandedByDefault = false) }
+    item { PairedSpeakersCard(c.paired, a.vm::openBluetoothSettings) }
+}

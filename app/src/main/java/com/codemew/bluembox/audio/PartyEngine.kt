@@ -1,0 +1,414 @@
+package com.codemew.bluembox.audio
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioPlaybackCaptureConfiguration
+import android.media.AudioRecord
+import android.media.AudioTimestamp
+import android.media.projection.MediaProjection
+import android.os.Process
+import com.codemew.bluembox.devices.DeviceKind
+import com.codemew.bluembox.devices.DeviceRepository
+import com.codemew.bluembox.devices.OutputDevice
+import com.codemew.bluembox.spotify.SpotifyBridge
+import com.codemew.bluembox.sync.AutoSync
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlin.math.log10
+import kotlin.math.max
+import kotlin.math.sqrt
+
+enum class TestSignal { NONE, CLICKS, PROBE }
+
+sealed interface CalibrationState {
+    data object Idle : CalibrationState
+    data class Running(val step: Int, val total: Int, val label: String) : CalibrationState
+    data class Done(val summary: String) : CalibrationState
+    data class Failed(val message: String) : CalibrationState
+}
+
+data class SpeakerStatus(
+    val device: OutputDevice,
+    val enabled: Boolean,
+    val volume: Float,
+    val userOffsetMs: Double,
+    val acousticOffsetMs: Double,
+    val directLagMs: Double,
+    val active: Boolean,
+    /** What Android reports for capture -> speaker. */
+    val measuredLatencyMs: Double,
+    val targetLatencyMs: Double,
+    val minLatencyMs: Double,
+    /** Estimated moment the sound reaches the room, relative to the capture clock. */
+    val arrivalMs: Double,
+    /** arrival - party target. 0 = perfectly in sync. */
+    val offsetFromPartyMs: Double,
+    val atFloor: Boolean,
+    val hasTimestamps: Boolean,
+    val routingProblem: String?,
+    val error: String?,
+)
+
+data class PartyState(
+    val running: Boolean = false,
+    val captureLevelDb: Float = -90f,
+    val silentSeconds: Float = 0f,
+    val partyLagMs: Double = Double.NaN,
+    val speakers: List<SpeakerStatus> = emptyList(),
+    val warnings: List<String> = emptyList(),
+    val calibration: CalibrationState = CalibrationState.Idle,
+    val testSignal: TestSignal = TestSignal.NONE,
+    val spotifyOnly: Boolean = true,
+)
+
+/**
+ * The heart of the app.
+ *
+ *   Spotify --(AudioPlaybackCapture)--> CaptureHistory --> SpeakerSink #1 --> speaker 1
+ *                                                     \--> SpeakerSink #2 --> speaker 2 ...
+ *
+ * All speakers share one "party lag" target T (ms after capture at which sound should reach the room).
+ * Each sink is servoed to  T - acousticOffset + userOffset, so speakers with a short Bluetooth
+ * latency are held back and the slowest one sets the pace.
+ */
+class PartyEngine(
+    private val context: Context,
+    val devices: DeviceRepository,
+    val spotify: SpotifyBridge,
+) {
+    val history = CaptureHistory()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val sinks = HashMap<String, SpeakerSink>()
+    private val sinkDeviceIds = HashMap<String, Int>()
+
+    private val _state = MutableStateFlow(PartyState())
+    val state: StateFlow<PartyState> = _state.asStateFlow()
+
+    private var projection: MediaProjection? = null
+    private var record: AudioRecord? = null
+    private var captureThread: Thread? = null
+    @Volatile private var capturing = false
+    @Volatile var testSignal: TestSignal = TestSignal.NONE
+        private set
+    @Volatile private var levelDb = -90f
+    @Volatile private var silentSeconds = 0f
+
+    private var partyLag = Double.NaN
+    private var lowerSince = 0L
+    private var calibrationJob: Job? = null
+
+    /** Calibration solo/mute control: when non-null only this sink is audible ("" = all muted). */
+    @Volatile var soloKey: String? = null
+
+    init {
+        // Always running: shows the speaker list before the party starts and drives sinks during it.
+        scope.launch { while (isActive) { runCatching { control() }; delay(200) } }
+    }
+
+    // ---------------------------------------------------------------- lifecycle
+
+    @SuppressLint("MissingPermission")
+    fun start(mp: MediaProjection): String? {
+        if (capturing) return null
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            return "Microphone permission is required to capture Spotify's audio."
+        }
+        projection = mp
+        val r = openCapture(mp, _state.value.spotifyOnly) ?: return "Android refused to capture media audio on this device."
+        record = r
+        history.clock.reset()
+        capturing = true
+        r.startRecording()
+        captureThread = Thread({ captureLoop(r) }, "capture").also { it.start() }
+        partyLag = Double.NaN
+        _state.update { it.copy(running = true) }
+        return null
+    }
+
+    fun stop() {
+        calibrationJob?.cancel()
+        capturing = false
+        captureThread?.join(500)
+        captureThread = null
+        record?.let { try { it.stop() } catch (_: Exception) {}; it.release() }
+        record = null
+        synchronized(sinks) { sinks.values.forEach { it.stop() }; sinks.clear(); sinkDeviceIds.clear() }
+        try { projection?.stop() } catch (_: Exception) {}
+        projection = null
+        soloKey = null
+        _state.update { PartyState(spotifyOnly = it.spotifyOnly) }
+    }
+
+    val isRunning: Boolean get() = capturing
+
+    fun setSpotifyOnly(only: Boolean) {
+        _state.update { it.copy(spotifyOnly = only) }
+        val mp = projection ?: return
+        // Re-open capture with the new filter; sinks keep running.
+        capturing = false
+        captureThread?.join(500)
+        record?.let { try { it.stop() } catch (_: Exception) {}; it.release() }
+        val r = openCapture(mp, only) ?: return
+        record = r
+        capturing = true
+        r.startRecording()
+        captureThread = Thread({ captureLoop(r) }, "capture").also { it.start() }
+    }
+
+    fun setTestSignal(signal: TestSignal) {
+        testSignal = signal
+        _state.update { it.copy(testSignal = signal) }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun openCapture(mp: MediaProjection, spotifyOnly: Boolean): AudioRecord? {
+        val uid = spotify.spotifyUid
+        val config = AudioPlaybackCaptureConfiguration.Builder(mp).apply {
+            addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+            addMatchingUsage(AudioAttributes.USAGE_GAME)
+            addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+            if (spotifyOnly && uid != null) addMatchingUid(uid) else excludeUid(Process.myUid())
+        }.build()
+        val format = AudioFormat.Builder()
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setSampleRate(AudioSpec.SAMPLE_RATE)
+            .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
+            .build()
+        val minBuf = AudioRecord.getMinBufferSize(AudioSpec.SAMPLE_RATE, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT)
+        return try {
+            AudioRecord.Builder()
+                .setAudioFormat(format)
+                .setBufferSizeInBytes(max(minBuf * 2, AudioSpec.SAMPLE_RATE * 4 / 10))
+                .setAudioPlaybackCaptureConfig(config)
+                .build()
+                .takeIf { it.state == AudioRecord.STATE_INITIALIZED }
+        } catch (_: Exception) { null }
+    }
+
+    // ---------------------------------------------------------------- capture
+
+    private fun captureLoop(r: AudioRecord) {
+        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+        val frames = AudioSpec.BLOCK_FRAMES
+        val pcm = ShortArray(frames * 2)
+        val f = FloatArray(frames * 2)
+        val ts = AudioTimestamp()
+        var recordFrames = 0L
+        var rng = 0x1234567L
+        var energy = 0.0; var energyN = 0
+        while (capturing) {
+            val n = r.read(pcm, 0, pcm.size)
+            if (n <= 0) { Thread.sleep(2); continue }
+            val got = n / 2
+            val now = System.nanoTime()
+            recordFrames += got
+            val endTime = if (r.getTimestamp(ts, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS) {
+                ts.nanoTime + AudioSpec.framesToNs(recordFrames - ts.framePosition)
+            } else now
+            for (i in 0 until got * 2) {
+                val v = pcm[i] / 32768f
+                f[i] = v
+                energy += v * v
+            }
+            energyN += got * 2
+
+            val startFrame = history.writeHead
+            when (testSignal) {
+                TestSignal.CLICKS -> for (i in 0 until got) {
+                    // 3 ms, 2 kHz decaying burst every 500 ms - easy to judge by ear.
+                    val p = ((startFrame + i) % (AudioSpec.SAMPLE_RATE / 2)).toInt()
+                    val v = if (p < 144) (kotlin.math.sin(p * 2 * Math.PI * 2000 / AudioSpec.SAMPLE_RATE) * (1 - p / 144.0) * 0.6).toFloat() else 0f
+                    f[i * 2] = v; f[i * 2 + 1] = v
+                }
+                TestSignal.PROBE -> for (i in 0 until got) {
+                    rng = (rng * 6364136223846793005L + 1442695040888963407L)
+                    val v = ((rng ushr 40).toInt() / 8388608f - 1f) * 0.12f
+                    f[i * 2] = v; f[i * 2 + 1] = v
+                }
+                TestSignal.NONE -> Unit
+            }
+            history.write(f, got, endTime)
+
+            if (energyN >= AudioSpec.SAMPLE_RATE / 5) { // ~100 ms
+                val rms = sqrt(energy / energyN)
+                levelDb = (20 * log10(rms + 1e-9)).toFloat()
+                silentSeconds = if (levelDb < -60f) silentSeconds + 0.1f else 0f
+                energy = 0.0; energyN = 0
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- control loop
+
+    private fun control() {
+        val outputs = devices.outputs.value
+        val settings = devices.settings.value
+        val desired = outputs.filter { !it.isSpotifyDirect && (settings[it.key]?.enabled ?: true) }
+
+        // ---- reconcile sinks ----
+        synchronized(sinks) {
+            val desiredKeys = if (capturing) desired.associateBy { it.key } else emptyMap()
+            val iter = sinks.entries.iterator()
+            while (iter.hasNext()) {
+                val (k, s) = iter.next()
+                val d = desiredKeys[k]
+                if (d == null || d.info.id != sinkDeviceIds[k]) {
+                    s.stop(); iter.remove(); sinkDeviceIds.remove(k)
+                }
+            }
+            for (d in desiredKeys.values) if (d.key !in sinks) {
+                val s = SpeakerSink(d.key, d.info, history, if (partyLag.isNaN()) 250.0 else partyLag)
+                s.start()
+                sinks[d.key] = s
+                sinkDeviceIds[d.key] = d.info.id
+            }
+        }
+
+        // ---- party target ----
+        val sinkSnapshot = synchronized(sinks) { sinks.toMap() }
+        var required = Double.NaN
+        fun need(v: Double) { if (!v.isNaN()) required = if (required.isNaN()) v else max(required, v) }
+        for ((k, s) in sinkSnapshot) {
+            val st = settings[k] ?: continue
+            val e = st.acousticOffsetMs.takeUnless { it.isNaN() } ?: 0.0
+            if (!s.minLatencyMs.isNaN()) need(s.minLatencyMs + e - st.userOffsetMs)
+        }
+        val directs = outputs.filter { it.isSpotifyDirect }
+        for (d in directs) need(settings[d.key]?.directLagMs ?: Double.NaN)
+        if (!required.isNaN()) {
+            required += 8.0 // headroom against jitter
+            val now = System.currentTimeMillis()
+            when {
+                partyLag.isNaN() || required > partyLag + 1.0 -> { partyLag = required; lowerSince = 0 }
+                required < partyLag - 30.0 -> {
+                    if (lowerSince == 0L) lowerSince = now
+                    else if (now - lowerSince > 5000) { partyLag = required; lowerSince = 0 }
+                }
+                else -> lowerSince = 0
+            }
+        }
+
+        // ---- drive sinks ----
+        val solo = soloKey
+        val routed = HashMap<Int, String>()
+        val problems = HashMap<String, String>()
+        val directIds = directs.map { it.info.id }.toSet()
+        for ((k, s) in sinkSnapshot) {
+            val st = settings[k] ?: continue
+            val e = st.acousticOffsetMs.takeUnless { it.isNaN() } ?: 0.0
+            if (!partyLag.isNaN()) s.targetLatencyMs = partyLag - e + st.userOffsetMs
+            s.volume = st.volume
+            val r = s.routedDevice
+            if (r != null && r.id != s.device.id) {
+                problems[k] = if (r.id in directIds)
+                    "Android sent this stream to ${r.productName} instead (it already plays Spotify)."
+                else "Android routed this stream to ${r.productName}. This phone may not allow several Bluetooth outputs at once."
+            } else if (r != null) {
+                val other = routed[r.id]
+                if (other != null) problems[k] = "Shares an output with another speaker." else routed[r.id] = k
+            }
+            s.muted = (solo != null && solo != k) || problems.containsKey(k)
+        }
+
+        // ---- publish ----
+        val statuses = outputs.map { d ->
+            val st = settings[d.key] ?: devices.settingsFor(d.key)
+            val s = sinkSnapshot[d.key]
+            val e = st.acousticOffsetMs.takeUnless { it.isNaN() } ?: 0.0
+            val arrival = when {
+                d.isSpotifyDirect -> st.directLagMs
+                s != null -> s.measuredLatencyMs + e
+                else -> Double.NaN
+            }
+            SpeakerStatus(
+                device = d,
+                enabled = st.enabled,
+                volume = st.volume,
+                userOffsetMs = st.userOffsetMs,
+                acousticOffsetMs = st.acousticOffsetMs,
+                directLagMs = st.directLagMs,
+                active = s != null || d.isSpotifyDirect,
+                measuredLatencyMs = s?.measuredLatencyMs ?: Double.NaN,
+                targetLatencyMs = s?.targetLatencyMs ?: Double.NaN,
+                minLatencyMs = s?.minLatencyMs ?: Double.NaN,
+                arrivalMs = arrival,
+                offsetFromPartyMs = if (partyLag.isNaN() || arrival.isNaN()) Double.NaN else arrival - partyLag,
+                atFloor = s?.atFloor ?: false,
+                hasTimestamps = s?.hasTimestamps ?: false,
+                routingProblem = problems[d.key],
+                error = s?.error,
+            )
+        }
+        _state.update {
+            it.copy(
+                running = capturing,
+                captureLevelDb = levelDb,
+                silentSeconds = silentSeconds,
+                partyLagMs = partyLag,
+                speakers = statuses,
+                warnings = warnings(statuses),
+                testSignal = testSignal,
+            )
+        }
+    }
+
+    private fun warnings(statuses: List<SpeakerStatus>): List<String> {
+        val w = ArrayList<String>()
+        val np = spotify.nowPlaying.value
+        if (capturing && np.isPlaying && silentSeconds > 4f && testSignal == TestSignal.NONE) {
+            w += "Spotify is playing but no audio is reaching BluemBox. Some Spotify versions block audio capture - try toggling \"Spotify only\" off, or update Spotify."
+        }
+        for (s in statuses) {
+            if (s.device.isSpotifyDirect && !s.offsetFromPartyMs.isNaN() && s.offsetFromPartyMs < -15) {
+                w += "${s.device.name} gets Spotify directly from Android and is ${(-s.offsetFromPartyMs).toInt()} ms ahead of the party. It can't be delayed - in the output switcher, make the slowest speaker (or the phone) the active output."
+            }
+        }
+        val bt = statuses.count { it.device.kind == DeviceKind.BLUETOOTH || it.device.kind == DeviceKind.LE_AUDIO }
+        if (bt <= 1) {
+            w += "Android exposes only $bt Bluetooth audio output right now. To feed more speakers enable Samsung \"Dual audio\" / LE Audio (Auracast), or raise \"Maximum connected Bluetooth audio devices\" in Developer options."
+        }
+        if (statuses.any { it.device.isSpotifyDirect } && statuses.any { it.device.isSpotifyDirect && it.directLagMs.isNaN() }) {
+            w += "Run Auto-Sync so the speaker Spotify plays to directly can be measured and matched."
+        }
+        return w
+    }
+
+    // ---------------------------------------------------------------- sync controls
+
+    fun sinkFor(key: String): SpeakerSink? = synchronized(sinks) { sinks[key] }
+    fun activeSinks(): Map<String, SpeakerSink> = synchronized(sinks) { sinks.toMap() }
+    val levelDbNow: Float get() = levelDb
+
+    /** Forget everything measured and let the engine re-derive the party target. */
+    fun resetSync() {
+        devices.outputs.value.forEach { d ->
+            devices.update(d.key) { it.copy(acousticOffsetMs = Double.NaN, directLagMs = Double.NaN, userOffsetMs = 0.0) }
+        }
+        partyLag = Double.NaN
+    }
+
+    /** Allow the target to fall straight away (after a calibration). */
+    fun recomputeTarget() { partyLag = Double.NaN }
+
+    fun runAutoSync() {
+        if (calibrationJob?.isActive == true || !capturing) return
+        calibrationJob = scope.launch {
+            AutoSync(context, this@PartyEngine) { cs -> _state.update { it.copy(calibration = cs) } }.run()
+        }
+    }
+
+    fun cancelAutoSync() { calibrationJob?.cancel(); soloKey = null; setTestSignal(TestSignal.NONE); _state.update { it.copy(calibration = CalibrationState.Idle) } }
+}

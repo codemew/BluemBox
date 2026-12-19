@@ -1,0 +1,47 @@
+package com.codemew.bluembox.ui
+
+import android.app.Application
+import android.content.Intent
+import android.provider.Settings
+import androidx.lifecycle.AndroidViewModel
+import com.codemew.bluembox.BluemBoxApp
+import com.codemew.bluembox.audio.TestSignal
+import com.codemew.bluembox.service.PartyService
+
+class PartyViewModel(app: Application) : AndroidViewModel(app), PartyActions {
+    private val a = app as BluemBoxApp
+    val engine = a.engine
+    val spotify = a.spotify
+    val devices = a.devices
+
+    val state = engine.state
+    val nowPlaying = spotify.nowPlaying
+    val spotifyAccess = spotify.hasAccess
+    val paired = devices.paired
+    val startError = PartyService.lastError
+
+    fun onResume() { spotify.refresh(); devices.refresh() }
+
+    override fun stopParty() = PartyService.stop(a)
+    override fun autoSync() = engine.runAutoSync()
+    override fun cancelAutoSync() = engine.cancelAutoSync()
+    override fun resetSync() = engine.resetSync()
+    override fun toggleClicks() = engine.setTestSignal(if (engine.testSignal == TestSignal.CLICKS) TestSignal.NONE else TestSignal.CLICKS)
+    override fun setSpotifyOnly(v: Boolean) = engine.setSpotifyOnly(v)
+
+    override fun setEnabled(key: String, v: Boolean) = devices.update(key) { it.copy(enabled = v) }
+    override fun setVolume(key: String, v: Float) = devices.update(key) { it.copy(volume = v) }
+    override fun setOffset(key: String, ms: Double) = devices.update(key) { it.copy(userOffsetMs = ms.coerceIn(-MAX_OFFSET, MAX_OFFSET)) }
+    override fun nudgeOffset(key: String, deltaMs: Double) = setOffset(key, devices.settingsFor(key).userOffsetMs + deltaMs)
+
+    override fun grantSpotifyAccess() { a.startActivity(spotify.accessSettingsIntent()) }
+    override fun playPause() = spotify.playPause()
+    override fun next() = spotify.next()
+    override fun previous() = spotify.previous()
+
+    override fun openBluetoothSettings() {
+        a.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    companion object { const val MAX_OFFSET = 400.0 }
+}

@@ -1,0 +1,66 @@
+package com.codemew.bluembox
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionConfig
+import android.media.projection.MediaProjectionManager
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.window.layout.WindowInfoTracker
+import com.codemew.bluembox.service.PartyService
+import com.codemew.bluembox.ui.PartyApp
+import com.codemew.bluembox.ui.PartyViewModel
+import com.codemew.bluembox.ui.theme.BluemBoxTheme
+
+class MainActivity : ComponentActivity() {
+    private val vm: PartyViewModel by viewModels()
+
+    private val projectionLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val data = r.data
+        if (r.resultCode == RESULT_OK && data != null) PartyService.start(this, r.resultCode, data)
+        else PartyService.lastError.value = "Party mode needs permission to capture audio playing on the phone."
+    }
+
+    private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
+        if (res[Manifest.permission.RECORD_AUDIO] == true) launchProjection()
+        else PartyService.lastError.value = "BluemBox needs the microphone permission: Android uses it to allow capturing Spotify's audio, and Auto-Sync listens to the speakers with it."
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        val layoutInfo = WindowInfoTracker.getOrCreate(this).windowLayoutInfo(this)
+        setContent {
+            val info by layoutInfo.collectAsState(initial = null)
+            BluemBoxTheme {
+                PartyApp(vm = vm, layoutInfo = info, onStartParty = ::startParty)
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        vm.onResume()
+    }
+
+    private fun startParty() {
+        val needed = listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.POST_NOTIFICATIONS)
+            .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (needed.isEmpty()) launchProjection() else permissionLauncher.launch(needed.toTypedArray())
+    }
+
+    private fun launchProjection() {
+        val mpm = getSystemService(MediaProjectionManager::class.java)
+        val intent = if (android.os.Build.VERSION.SDK_INT >= 34) {
+            // Whole-device capture: single-app sharing would not include Spotify's audio.
+            mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+        } else mpm.createScreenCaptureIntent()
+        projectionLauncher.launch(intent)
+    }
+}

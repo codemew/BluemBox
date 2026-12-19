@@ -1,0 +1,146 @@
+package com.codemew.bluembox.devices
+
+import android.Manifest
+import android.bluetooth.BluetoothClass
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
+import androidx.core.content.edit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/** Tracks available outputs, which one Spotify plays to directly, and the saved per-speaker settings. */
+class DeviceRepository(private val context: Context) {
+    private val audioManager = context.getSystemService(AudioManager::class.java)
+    private val prefs = context.getSharedPreferences("speakers", Context.MODE_PRIVATE)
+
+    private val _outputs = MutableStateFlow<List<OutputDevice>>(emptyList())
+    val outputs: StateFlow<List<OutputDevice>> = _outputs.asStateFlow()
+
+    private val _paired = MutableStateFlow<List<PairedSpeaker>>(emptyList())
+    val paired: StateFlow<List<PairedSpeaker>> = _paired.asStateFlow()
+
+    private val _settings = MutableStateFlow<Map<String, SpeakerSettings>>(emptyMap())
+    val settings: StateFlow<Map<String, SpeakerSettings>> = _settings.asStateFlow()
+
+    private val callback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = refresh()
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = refresh()
+    }
+
+    fun start(scope: CoroutineScope) {
+        audioManager.registerAudioDeviceCallback(callback, Handler(Looper.getMainLooper()))
+        refresh()
+        // The active media route can change without a device being added/removed (output switcher).
+        scope.launch { while (isActive) { delay(2000); refresh() } }
+    }
+
+    fun refresh() {
+        val direct = try {
+            audioManager.getAudioDevicesForAttributes(
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
+            ).map { it.type to it.address }.toSet()
+        } catch (_: Exception) { emptySet() }
+
+        val seen = HashSet<String>()
+        val list = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            .filter { it.isSink && it.type in SUPPORTED_OUTPUT_TYPES }
+            .mapNotNull { d ->
+                val key = keyOf(d)
+                if (!seen.add(key)) return@mapNotNull null // same device exposed twice (e.g. different encodings)
+                OutputDevice(
+                    key = key,
+                    name = displayName(d),
+                    kind = d.kind(),
+                    info = d,
+                    isSpotifyDirect = (d.type to d.address) in direct,
+                )
+            }
+            .sortedWith(compareBy({ it.kind == DeviceKind.PHONE_SPEAKER }, { it.name }))
+        if (list.map { Triple(it.key, it.isSpotifyDirect, it.info.id) } !=
+            _outputs.value.map { Triple(it.key, it.isSpotifyDirect, it.info.id) }
+        ) {
+            _outputs.value = list
+        }
+        list.forEach { ensureLoaded(it.key, it.kind) }
+        _paired.value = pairedNotConnected(list)
+    }
+
+    fun update(key: String, transform: (SpeakerSettings) -> SpeakerSettings) {
+        _settings.update { m ->
+            val next = transform(m[key] ?: SpeakerSettings())
+            save(key, next)
+            m + (key to next)
+        }
+    }
+
+    fun settingsFor(key: String): SpeakerSettings = _settings.value[key] ?: SpeakerSettings()
+
+    private fun ensureLoaded(key: String, kind: DeviceKind) {
+        if (_settings.value.containsKey(key)) return
+        val s = SpeakerSettings(
+            // The phone's own speaker is opt-in; everything else joins the party by default.
+            enabled = prefs.getBoolean("$key.enabled", kind != DeviceKind.PHONE_SPEAKER),
+            userOffsetMs = prefs.getFloat("$key.offset", 0f).toDouble(),
+            volume = prefs.getFloat("$key.volume", 1f),
+            acousticOffsetMs = prefs.getFloat("$key.acoustic", Float.NaN).toDouble(),
+            directLagMs = prefs.getFloat("$key.directLag", Float.NaN).toDouble(),
+        )
+        _settings.update { it + (key to s) }
+    }
+
+    private fun save(key: String, s: SpeakerSettings) {
+        prefs.edit {
+            putBoolean("$key.enabled", s.enabled)
+            putFloat("$key.offset", s.userOffsetMs.toFloat())
+            putFloat("$key.volume", s.volume)
+            putFloat("$key.acoustic", s.acousticOffsetMs.toFloat())
+            putFloat("$key.directLag", s.directLagMs.toFloat())
+        }
+    }
+
+    private fun keyOf(d: AudioDeviceInfo): String {
+        val kind = d.kind()
+        val id = d.address.takeIf { it.isNotBlank() } ?: d.productName.toString()
+        return "${kind.name}|$id"
+    }
+
+    private fun displayName(d: AudioDeviceInfo): String = when (d.type) {
+        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Phone speaker"
+        AudioDeviceInfo.TYPE_BLE_BROADCAST -> "Auracast broadcast"
+        else -> d.productName?.toString()?.takeIf { it.isNotBlank() && it != android.os.Build.MODEL } ?: when (d.kind()) {
+            DeviceKind.WIRED -> "Wired output"
+            DeviceKind.USB -> "USB audio"
+            else -> "Audio device"
+        }
+    }
+
+    private fun pairedNotConnected(connected: List<OutputDevice>): List<PairedSpeaker> {
+        if (context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return emptyList()
+        return try {
+            val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return emptyList()
+            val connectedAddresses = connected.map { it.info.address.uppercase() }.toSet()
+            adapter.bondedDevices
+                .filter { it.bluetoothClass?.majorDeviceClass == BluetoothClass.Device.Major.AUDIO_VIDEO }
+                .filter { it.address.uppercase() !in connectedAddresses }
+                .map { PairedSpeaker(it.address, it.name ?: it.address) }
+                .sortedBy { it.name }
+        } catch (_: SecurityException) { emptyList() }
+    }
+
+    fun hasMultipleBluetoothOutputs(): Boolean =
+        _outputs.value.count { it.kind == DeviceKind.BLUETOOTH || it.kind == DeviceKind.LE_AUDIO } > 1
+}

@@ -1,0 +1,93 @@
+# BluemBox
+
+Play Spotify on **several Bluetooth speakers at once, in sync**, so they sound like one big party system.
+It is an Android app (Kotlin + Jetpack Compose) with layouts for the **Galaxy Z Fold** cover screen and inner screen.
+
+You keep using Spotify as normal. BluemBox picks up what Spotify plays and sends it to every connected
+speaker. It delays each speaker by the right amount so all of them hit the beat together.
+
+| Cover screen | Inner screen (open) | Inner screen (Flex / tabletop) |
+|---|---|---|
+| ![](docs/screenshots/cover.png) | ![](docs/screenshots/inner_flat.png) | ![](docs/screenshots/inner_tabletop.png) |
+
+## How it works
+
+```
+Spotify ──(AudioPlaybackCapture)──► CaptureHistory (8 s ring, frame-indexed, timestamped)
+                                        │
+                     ┌──────────────────┼──────────────────┐
+                SpeakerSink 1      SpeakerSink 2      SpeakerSink N   (one AudioTrack per output,
+                     │                  │                  │            setPreferredDevice)
+                 speaker 1          speaker 2          speaker N
+```
+
+1. **Capture.** When you start the party, Android asks for permission to capture. BluemBox then records Spotify's output
+   with `AudioPlaybackCaptureConfiguration`, limited to Spotify's UID by default (toggle "Capture Spotify only").
+2. **Fan-out.** Each output device gets its own `AudioTrack` pinned to that device. All tracks read from one shared,
+   frame-indexed history buffer. A speaker's delay is simply how far its read cursor sits behind the write head.
+3. **Sync in three layers.** These match "calculate → auto-sync → let the user tune":
+   - **Automatic latency servo** (`SpeakerSink`). The app keeps measuring each speaker's real presentation latency with
+     `AudioTrack.getTimestamp()`, which on most Bluetooth stacks includes the speaker's AVDTP delay report, and
+     holds it on a common *party delay*. A large error (a delay change or an underrun) is fixed with a faded cursor jump.
+     Slow clock drift between the phone and a speaker is fixed with an inaudible 0.4–0.8 % micro-resample.
+     This keeps speakers locked during a long party.
+   - **Auto-Sync** (`AutoSync` + `Correlator`). The phone's mic listens while each speaker plays alone. The recording is
+     cross-correlated (GCC-PHAT) against the exact captured audio, which gives the speaker's true acoustic arrival time
+     to well under 1 ms. This includes delays Android can't see, such as speaker DSP and codec buffering. The song
+     itself is the test signal. With nothing playing, a short, quiet noise probe is used instead.
+   - **Manual fine-tune.** Each speaker has a ±400 ms slider, ±1/±10 ms nudge buttons, and a **Click test** mode
+     (clicks twice a second on all speakers) for lining speakers up by ear.
+4. **Spotify controls.** If you allow notification access, the app shows the current track and controls Spotify's media
+   session (play/pause/skip). The music always comes from the Spotify app itself.
+
+## Galaxy Z Fold layouts
+
+`PartyApp.kt` chooses a layout from the window size and the `FoldingFeature` reported by Jetpack WindowManager:
+
+| Posture | Layout |
+|---|---|
+| Cover screen (~412 dp wide) | One column with thumb-reachable controls. Speaker fine-tune folds away. |
+| Inner screen, flat or book | Two panes split **at the hinge**: now playing and party controls on the left, speaker grid on the right. |
+| Half-folded on a table (Flex mode) | "Stage" (art and live sync timeline) on the top half, controls and speakers on the bottom half. |
+
+Folding and unfolding is handled without recreating the activity (`configChanges`), so playback and UI state carry
+over between the two screens.
+
+## What Android allows (please read)
+
+- **How many Bluetooth speakers at once.** This depends on the phone. Classic Bluetooth (A2DP) on Android
+  normally streams to **one** active device. BluemBox sends a stream to every output Android exposes, which can
+  include Samsung **Dual audio**, **LE Audio / Auracast**, wired, USB and the phone speaker. Raising "Maximum connected
+  Bluetooth audio devices" in Developer options can also help. If Android re-routes a stream to a different
+  device, the speaker card says so, and BluemBox mutes that stream instead of playing it twice.
+- **The "Spotify direct" speaker.** Android also keeps playing Spotify on the output selected in the media output
+  switcher, and an app cannot mute or delay that path. BluemBox treats that speaker as the reference and delays every
+  other speaker to match it, after measuring it with Auto-Sync. This only works if the reference is not faster than
+  the captured path. Selecting your **slowest** speaker (or the phone) as the active output works best. If the
+  reference is too early, the app tells you by how many ms.
+- **Capture permission.** Spotify must allow its audio to be captured. If Spotify is playing but no signal arrives,
+  the app warns you. Turning "Capture Spotify only" off can help.
+
+## Build
+
+Requirements: JDK 17+ and Android SDK 36.
+
+```bash
+./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
+./gradlew testDebugUnitTest      # correlator accuracy tests + Fold layout screenshots (app/build/screenshots)
+```
+
+Min SDK 33 (Android 13). Target SDK 36.
+
+## Code map
+
+| Path | What |
+|---|---|
+| `audio/CaptureHistory.kt` | Shared frame-indexed ring buffer and a jitter-free capture clock |
+| `audio/SpeakerSink.kt` | Per-speaker output, latency servo and drift correction |
+| `audio/PartyEngine.kt` | Capture, sink lifecycle, party-delay target, routing-conflict detection |
+| `sync/AutoSync.kt`, `sync/Correlator.kt`, `sync/Fft.kt` | Acoustic calibration (GCC-PHAT) |
+| `devices/DeviceRepository.kt` | Output discovery, the Spotify-direct route, saved per-speaker settings |
+| `spotify/SpotifyBridge.kt` | Now playing and transport controls through Spotify's media session |
+| `service/PartyService.kt` | Foreground service (media projection and playback) |
+| `ui/` | Compose UI: `PartyApp.kt` (fold-aware layouts) and `components/` |

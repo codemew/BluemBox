@@ -1,0 +1,205 @@
+package com.codemew.bluembox.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.BluetoothAudio
+import androidx.compose.material.icons.rounded.Cable
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Speaker
+import androidx.compose.material.icons.rounded.Usb
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.codemew.bluembox.audio.SpeakerStatus
+import com.codemew.bluembox.devices.DeviceKind
+import com.codemew.bluembox.ui.PartyActions
+import com.codemew.bluembox.ui.PartyViewModel
+import com.codemew.bluembox.ui.theme.Party
+import kotlin.math.roundToInt
+
+@Composable
+fun SpeakerCard(s: SpeakerStatus, vm: PartyActions, expandedByDefault: Boolean) {
+    var expanded by rememberSaveable(s.device.key) { mutableStateOf(expandedByDefault) }
+    val direct = s.device.isSpotifyDirect
+    PartyCard {
+        // ---- title row ----
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(44.dp).clip(CircleShape)
+                    .background(if (s.active) Party.Violet.copy(alpha = 0.25f) else Party.SurfaceHigh),
+                contentAlignment = Alignment.Center,
+            ) { Icon(iconFor(s.device.kind), null, tint = if (s.active) Party.Violet else Party.Muted) }
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(s.device.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle(s), style = MaterialTheme.typography.bodySmall, color = Party.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (direct) StatusPill("SPOTIFY DIRECT", Party.Green)
+            else Switch(checked = s.enabled, onCheckedChange = { vm.setEnabled(s.device.key, it) })
+        }
+
+        // ---- status ----
+        statusLine(s)?.let { (text, color) -> Text(text, style = MaterialTheme.typography.bodySmall, color = color) }
+
+        if (direct) {
+            Text(
+                "Android already plays Spotify here, so this speaker is the reference: every other speaker is delayed to land on its beat." +
+                    if (s.directLagMs.isNaN()) " Run Auto-Sync (with music playing) to measure it." else " Measured: ${fmtMs(s.directLagMs)}.",
+                style = MaterialTheme.typography.bodySmall, color = Party.Muted,
+            )
+            return@PartyCard
+        }
+        if (!s.enabled) return@PartyCard
+
+        // ---- volume ----
+        VolumeRow(s.volume) { vm.setVolume(s.device.key, it) }
+
+        // ---- delay fine-tune ----
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }) {
+            Text("Delay fine-tune", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Text(fmtMs(s.userOffsetMs, signed = true), style = MaterialTheme.typography.titleMedium, color = if (s.userOffsetMs == 0.0) Party.Muted else Party.Cyan)
+            Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (expanded) "Collapse" else "Expand")
+        }
+        AnimatedVisibility(expanded) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OffsetSlider(s.userOffsetMs) { vm.setOffset(s.device.key, it) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(-10.0, -1.0, 1.0, 10.0).forEach { d ->
+                        OutlinedButton(
+                            onClick = { vm.nudgeOffset(s.device.key, d) },
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            modifier = Modifier.heightIn(min = 40.dp).widthIn(min = 64.dp),
+                        ) { Text((if (d > 0) "+" else "") + d.roundToInt() + " ms") }
+                    }
+                    OutlinedButton(
+                        onClick = { vm.setOffset(s.device.key, 0.0) },
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        modifier = Modifier.heightIn(min = 40.dp),
+                    ) { Text("0") }
+                }
+                Text(
+                    "Hear this speaker early? Add delay (+). Late? Remove delay (−).",
+                    style = MaterialTheme.typography.bodySmall, color = Party.Muted,
+                )
+                Details(s)
+            }
+        }
+    }
+}
+
+@Composable
+private fun VolumeRow(volume: Float, onChange: (Float) -> Unit) {
+    var local by remember(volume) { mutableFloatStateOf(volume) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.AutoMirrored.Rounded.VolumeUp, "Volume", tint = Party.Muted, modifier = Modifier.size(20.dp))
+        Slider(
+            value = local, onValueChange = { local = it }, onValueChangeFinished = { onChange(local) },
+            modifier = Modifier.weight(1f).padding(start = 8.dp),
+            colors = SliderDefaults.colors(thumbColor = Party.Violet, activeTrackColor = Party.Violet),
+        )
+        Text("${(local * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall, modifier = Modifier.widthIn(min = 40.dp).padding(start = 6.dp))
+    }
+}
+
+@Composable
+private fun OffsetSlider(offset: Double, onChange: (Double) -> Unit) {
+    var local by remember(offset) { mutableFloatStateOf(offset.toFloat()) }
+    Slider(
+        value = local,
+        onValueChange = { local = it.roundToInt().toFloat() },
+        onValueChangeFinished = { onChange(local.toDouble()) },
+        valueRange = -PartyViewModel.MAX_OFFSET.toFloat()..PartyViewModel.MAX_OFFSET.toFloat(),
+        colors = SliderDefaults.colors(thumbColor = Party.Cyan, activeTrackColor = Party.Cyan),
+    )
+}
+
+@Composable
+private fun Details(s: SpeakerStatus) {
+    Column(
+        Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).background(Party.SurfaceHigh).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        DetailRow("Android-reported latency", fmtMs(s.measuredLatencyMs) + if (!s.hasTimestamps && s.active) " (est.)" else "")
+        DetailRow("Acoustic correction (Auto-Sync)", fmtMs(s.acousticOffsetMs, signed = true))
+        DetailRow("Holding back to match party", fmtMs(s.targetLatencyMs - s.minLatencyMs))
+        DetailRow("Sound reaches the room at", fmtMs(s.arrivalMs))
+    }
+}
+
+@Composable
+private fun DetailRow(label: String, value: String) {
+    Row {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = Party.Muted, modifier = Modifier.weight(1f))
+        Text(value, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+private fun subtitle(s: SpeakerStatus): String = when (s.device.kind) {
+    DeviceKind.BLUETOOTH -> "Bluetooth"
+    DeviceKind.LE_AUDIO -> "Bluetooth LE Audio"
+    DeviceKind.PHONE_SPEAKER -> "Built-in"
+    DeviceKind.WIRED -> "Wired"
+    DeviceKind.USB -> "USB"
+    DeviceKind.OTHER -> "Output"
+} + when {
+    s.device.isSpotifyDirect -> ""
+    s.active -> " • playing"
+    s.enabled -> " • ready"
+    else -> " • off"
+}
+
+private fun statusLine(s: SpeakerStatus): Pair<String, androidx.compose.ui.graphics.Color>? = when {
+    s.error != null -> s.error to Party.Red
+    s.routingProblem != null -> s.routingProblem to Party.Red
+    !s.active -> null
+    s.atFloor -> "Can't play any earlier – the other speakers wait for this one." to Party.Amber
+    s.offsetFromPartyMs.isNaN() -> "Measuring latency…" to Party.Muted
+    else -> {
+        val off = s.offsetFromPartyMs - (if (s.device.isSpotifyDirect) 0.0 else s.userOffsetMs)
+        (if (kotlin.math.abs(off) < 3) "In sync (${fmtMs(off, true)})" else "Settling (${fmtMs(off, true)})") to syncColor(off)
+    }
+}
+
+private fun iconFor(kind: DeviceKind): ImageVector = when (kind) {
+    DeviceKind.BLUETOOTH -> Icons.Rounded.Speaker
+    DeviceKind.LE_AUDIO -> Icons.Rounded.BluetoothAudio
+    DeviceKind.PHONE_SPEAKER -> Icons.Rounded.PhoneAndroid
+    DeviceKind.WIRED -> Icons.Rounded.Cable
+    DeviceKind.USB -> Icons.Rounded.Usb
+    DeviceKind.OTHER -> Icons.Rounded.Bluetooth
+}
+

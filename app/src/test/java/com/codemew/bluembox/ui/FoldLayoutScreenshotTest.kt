@@ -1,0 +1,123 @@
+package com.codemew.bluembox.ui
+
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.media.AudioDeviceInfo
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.window.layout.FoldingFeature
+import androidx.window.layout.WindowLayoutInfo
+import com.codemew.bluembox.audio.CalibrationState
+import com.codemew.bluembox.audio.PartyState
+import com.codemew.bluembox.audio.SpeakerStatus
+import com.codemew.bluembox.devices.DeviceKind
+import com.codemew.bluembox.devices.OutputDevice
+import com.codemew.bluembox.devices.PairedSpeaker
+import com.codemew.bluembox.spotify.NowPlaying
+import com.codemew.bluembox.ui.theme.BluemBoxTheme
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.AudioDeviceInfoBuilder
+import java.io.File
+
+/**
+ * Renders the party screen at Galaxy Z Fold screen sizes so layouts can be reviewed without a device.
+ * Output: PNG files in app/build/screenshots
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], application = android.app.Application::class)
+class FoldLayoutScreenshotTest {
+    @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
+
+    private fun dev(type: Int, name: String) =
+        AudioDeviceInfoBuilder.newBuilder().setType(type).build()
+
+    private fun speaker(
+        name: String, kind: DeviceKind, type: Int, direct: Boolean = false, enabled: Boolean = true,
+        offset: Double = Double.NaN, user: Double = 0.0, lat: Double = 180.0,
+    ) = SpeakerStatus(
+        device = OutputDevice("k-$name", name, kind, dev(type, name), direct),
+        enabled = enabled, volume = 0.85f, userOffsetMs = user, acousticOffsetMs = 14.0,
+        directLagMs = if (direct) 262.0 else Double.NaN, active = enabled,
+        measuredLatencyMs = lat, targetLatencyMs = 248.0, minLatencyMs = 151.0,
+        arrivalMs = 262.0 + offset, offsetFromPartyMs = offset, atFloor = false, hasTimestamps = true,
+        routingProblem = null, error = null,
+    )
+
+    private val content = ContentModel(
+        state = PartyState(
+            running = true, captureLevelDb = -14f, partyLagMs = 262.0,
+            speakers = listOf(
+                speaker("JBL Flip 6", DeviceKind.BLUETOOTH, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, direct = true, offset = 0.0),
+                speaker("Sony ULT Field 1", DeviceKind.BLUETOOTH, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, offset = 0.8),
+                speaker("Galaxy Buds Core", DeviceKind.LE_AUDIO, AudioDeviceInfo.TYPE_BLE_HEADSET, offset = 7.0, user = 6.0),
+                speaker("Phone speaker", DeviceKind.PHONE_SPEAKER, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, enabled = false),
+            ),
+            calibration = CalibrationState.Done("Spotify direct: 262 ms\nSony ULT Field 1: 263 ms (+14 ms beyond Android's estimate)"),
+        ),
+        np = NowPlaying(title = "Midnight Frequencies", artist = "The Wavelengths", album = "Afterglow", isPlaying = false, durationMs = 214_000, positionMs = 81_000),
+        access = true,
+        paired = listOf(PairedSpeaker("00:11", "Marshall Emberton"), PairedSpeaker("00:22", "UE Boom 3")),
+        startError = null,
+        spotifyInstalled = true,
+    )
+
+    private val noop = object : PartyActions {
+        override fun stopParty() {}
+        override fun autoSync() {}
+        override fun cancelAutoSync() {}
+        override fun resetSync() {}
+        override fun toggleClicks() {}
+        override fun setSpotifyOnly(v: Boolean) {}
+        override fun setEnabled(key: String, v: Boolean) {}
+        override fun setVolume(key: String, v: Float) {}
+        override fun setOffset(key: String, ms: Double) {}
+        override fun nudgeOffset(key: String, deltaMs: Double) {}
+        override fun openBluetoothSettings() {}
+        override fun grantSpotifyAccess() {}
+        override fun playPause() {}
+        override fun next() {}
+        override fun previous() {}
+    }
+
+    private fun fold(bounds: Rect, orientation: FoldingFeature.Orientation, state: FoldingFeature.State) = object : FoldingFeature {
+        override val bounds = bounds
+        override val isSeparating = state == FoldingFeature.State.HALF_OPENED
+        override val occlusionType = FoldingFeature.OcclusionType.NONE
+        override val orientation = orientation
+        override val state = state
+    }
+
+    private fun shoot(name: String, qualifiers: String, layout: WindowLayoutInfo?) {
+        RuntimeEnvironment.setQualifiers(qualifiers)
+        rule.setContent { BluemBoxTheme { PartyScreen(content, noop, layout) {} } }
+        rule.waitForIdle()
+        val view = rule.activity.window.decorView.rootView
+        val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(android.graphics.Canvas(bmp))
+        val dir = File("build/screenshots").apply { mkdirs() }
+        File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    // Cover screen: ~6.5", 21:9 -> about 412 x 915 dp.
+    @Test fun coverScreen() = shoot("cover", "w412dp-h915dp-xxhdpi", null)
+
+    @Test fun coverScreenFullLength() = shoot("cover_full", "w412dp-h2200dp-xxhdpi", null)
+
+    // Inner screen open flat: ~8", near square -> about 884 x 832 dp; hinge down the middle.
+    @Test fun innerScreenFlat() = shoot(
+        "inner_flat", "w884dp-h832dp-xhdpi",
+        WindowLayoutInfo(listOf(fold(Rect(884, 0, 884, 1664), FoldingFeature.Orientation.VERTICAL, FoldingFeature.State.FLAT))),
+    )
+
+    // Half folded, landscape on a table (Flex mode): hinge across the middle.
+    @Test fun innerScreenTabletop() = shoot(
+        "inner_tabletop", "w832dp-h884dp-land-xhdpi",
+        WindowLayoutInfo(listOf(fold(Rect(0, 884, 1664, 884), FoldingFeature.Orientation.HORIZONTAL, FoldingFeature.State.HALF_OPENED))),
+    )
+}
