@@ -17,6 +17,9 @@ data class OutputDevice(
     val isSpotifyDirect: Boolean,
 )
 
+/** Which part of the stereo signal a speaker plays. LEFT + RIGHT on two speakers = a stereo pair. */
+enum class ChannelMode(val label: String) { STEREO("Stereo"), LEFT("Left"), RIGHT("Right"), MONO("Mono") }
+
 /** Paired Bluetooth audio device that is not connected right now. */
 data class PairedSpeaker(val address: String, val name: String)
 
@@ -33,6 +36,9 @@ data class SpeakerSettings(
     val acousticOffsetMs: Double = Double.NaN,
     /** Auto-Sync result for a Spotify-direct device: when its sound reaches the room. NaN = unknown. */
     val directLagMs: Double = Double.NaN,
+    val channelMode: ChannelMode = ChannelMode.STEREO,
+    /** User-chosen name, e.g. "Kitchen". */
+    val nickname: String? = null,
 )
 
 fun AudioDeviceInfo.kind(): DeviceKind = when (type) {

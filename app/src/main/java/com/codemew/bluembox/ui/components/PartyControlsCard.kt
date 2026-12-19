@@ -30,7 +30,13 @@ import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.background
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import kotlin.math.roundToInt
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -58,6 +64,7 @@ fun PartyControlsCard(
     onClicks: () -> Unit,
     onReset: () -> Unit,
     onSpotifyOnly: (Boolean) -> Unit,
+    onMasterVolume: (Float) -> Unit,
 ) {
     var confirmReset by rememberSaveable { mutableStateOf(false) }
     PartyCard {
@@ -91,9 +98,26 @@ fun PartyControlsCard(
 
         if (state.running) {
             LevelRow(state)
+            MasterVolumeRow(state.masterVolume, onMasterVolume)
             // ---- sync actions ----
             val cal = state.calibration
             val busy = cal is CalibrationState.Running
+            val pending = state.uncalibrated
+            if (!busy && pending.isNotEmpty()) {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Party.Amber.copy(alpha = 0.12f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.AutoFixHigh, null, tint = Party.Amber, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (pending.size == 1) "${pending[0].displayName} hasn't been measured yet. Play a song and tap Auto-Sync."
+                        else "${pending.size} speakers haven't been measured yet. Play a song and tap Auto-Sync.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 FilledTonalButton(onClick = if (busy) onCancelAutoSync else onAutoSync, modifier = Modifier.weight(1.4f)) {
                     Icon(if (busy) Icons.Rounded.Close else Icons.Rounded.AutoFixHigh, null, Modifier.size(18.dp))
@@ -147,6 +171,20 @@ fun PartyControlsCard(
                 style = MaterialTheme.typography.bodySmall, color = Party.Muted,
             )
         }
+    }
+}
+
+@Composable
+private fun MasterVolumeRow(volume: Float, onChange: (Float) -> Unit) {
+    var local by remember(volume) { mutableFloatStateOf(volume) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Party volume", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(104.dp))
+        Slider(
+            value = local, onValueChange = { local = it; onChange(it) },
+            modifier = Modifier.weight(1f),
+            colors = SliderDefaults.colors(thumbColor = Party.Pink, activeTrackColor = Party.Pink),
+        )
+        Text("${(local * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(44.dp).padding(start = 8.dp))
     }
 }
 

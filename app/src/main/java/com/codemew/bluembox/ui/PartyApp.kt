@@ -289,6 +289,7 @@ private fun PartyControls(c: ContentModel, a: Actions, compact: Boolean) {
         onClicks = a.vm::toggleClicks,
         onReset = a.vm::resetSync,
         onSpotifyOnly = a.vm::setSpotifyOnly,
+        onMasterVolume = a.vm::setMasterVolume,
     )
 }
 

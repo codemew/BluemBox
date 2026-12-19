@@ -11,6 +11,7 @@ import android.media.AudioRecord
 import android.media.AudioTimestamp
 import android.media.projection.MediaProjection
 import android.os.Process
+import com.codemew.bluembox.devices.ChannelMode
 import com.codemew.bluembox.devices.DeviceKind
 import com.codemew.bluembox.devices.DeviceRepository
 import com.codemew.bluembox.devices.OutputDevice
@@ -42,6 +43,9 @@ sealed interface CalibrationState {
 
 data class SpeakerStatus(
     val device: OutputDevice,
+    /** Nickname if the user set one, otherwise the device name. */
+    val displayName: String = device.name,
+    val channelMode: ChannelMode = ChannelMode.STEREO,
     val enabled: Boolean,
     val volume: Float,
     val userOffsetMs: Double,
@@ -72,7 +76,12 @@ data class PartyState(
     val calibration: CalibrationState = CalibrationState.Idle,
     val testSignal: TestSignal = TestSignal.NONE,
     val spotifyOnly: Boolean = true,
-)
+    val masterVolume: Float = 1f,
+) {
+    /** Playing speakers that Auto-Sync hasn't measured yet. */
+    val uncalibrated: List<SpeakerStatus>
+        get() = speakers.filter { it.active && if (it.device.isSpotifyDirect) it.directLagMs.isNaN() else it.acousticOffsetMs.isNaN() }
+}
 
 /**
  * The heart of the app.
@@ -104,6 +113,8 @@ class PartyEngine(
     @Volatile var testSignal: TestSignal = TestSignal.NONE
         private set
     @Volatile private var levelDb = -90f
+    @Volatile var masterVolume: Float = devices.masterVolume
+        set(v) { field = v.coerceIn(0f, 1f); devices.masterVolume = field }
     @Volatile private var silentSeconds = 0f
 
     private var partyLag = Double.NaN
@@ -310,7 +321,8 @@ class PartyEngine(
             val st = settings[k] ?: continue
             val e = st.acousticOffsetMs.takeUnless { it.isNaN() } ?: 0.0
             if (!partyLag.isNaN()) s.targetLatencyMs = partyLag - e + st.userOffsetMs
-            s.volume = st.volume
+            s.volume = st.volume * masterVolume
+            s.channelMode = st.channelMode
             val r = s.routedDevice
             if (r != null && r.id != s.device.id) {
                 problems[k] = if (r.id in directIds)
@@ -335,6 +347,8 @@ class PartyEngine(
             }
             SpeakerStatus(
                 device = d,
+                displayName = st.nickname?.takeIf { it.isNotBlank() } ?: d.name,
+                channelMode = st.channelMode,
                 enabled = st.enabled,
                 volume = st.volume,
                 userOffsetMs = st.userOffsetMs,
@@ -361,6 +375,7 @@ class PartyEngine(
                 speakers = statuses,
                 warnings = warnings(statuses),
                 testSignal = testSignal,
+                masterVolume = masterVolume,
             )
         }
     }
@@ -373,7 +388,7 @@ class PartyEngine(
         }
         for (s in statuses) {
             if (s.device.isSpotifyDirect && !s.offsetFromPartyMs.isNaN() && s.offsetFromPartyMs < -15) {
-                w += "${s.device.name} gets Spotify directly from Android and is ${(-s.offsetFromPartyMs).toInt()} ms ahead of the party. It can't be delayed - in the output switcher, make the slowest speaker (or the phone) the active output."
+                w += "${s.displayName} gets Spotify directly from Android and is ${(-s.offsetFromPartyMs).toInt()} ms ahead of the party. It can't be delayed - in the output switcher, make the slowest speaker (or the phone) the active output."
             }
         }
         val bt = statuses.count { it.device.kind == DeviceKind.BLUETOOTH || it.device.kind == DeviceKind.LE_AUDIO }

@@ -1,6 +1,7 @@
 package com.codemew.bluembox
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
@@ -42,6 +43,19 @@ class MainActivity : ComponentActivity() {
                 PartyApp(vm = vm, layoutInfo = info, onStartParty = ::startParty)
             }
         }
+        if (savedInstanceState == null) handleIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    /** Quick Settings tile / app shortcut: jump straight into starting the party. */
+    private fun handleIntent(intent: Intent?) {
+        if (intent?.action != ACTION_START_PARTY) return
+        intent.action = null // don't re-trigger after rotation / fold
+        if (!(application as BluemBoxApp).engine.isRunning) startParty()
     }
 
     override fun onResume() {
@@ -54,6 +68,8 @@ class MainActivity : ComponentActivity() {
             .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (needed.isEmpty()) launchProjection() else permissionLauncher.launch(needed.toTypedArray())
     }
+
+    companion object { const val ACTION_START_PARTY = "com.codemew.bluembox.START_PARTY" }
 
     private fun launchProjection() {
         val mpm = getSystemService(MediaProjectionManager::class.java)

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="start_party"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_start_short"
+        android:shortcutLongLabel="@string/shortcut_start_long">
+        <intent
+            android:action="com.codemew.bluembox.START_PARTY"
+            android:targetPackage="com.codemew.bluembox"
+            android:targetClass="com.codemew.bluembox.MainActivity" />
+    </shortcut>
+</shortcuts>

@@ -1,5 +1,7 @@
 package com.codemew.bluembox.ui
 
+import com.codemew.bluembox.devices.ChannelMode
+
 /** Everything the party screen can ask for. Implemented by [PartyViewModel]; faked in screenshot tests. */
 interface PartyActions {
     fun stopParty()
@@ -12,6 +14,9 @@ interface PartyActions {
     fun setVolume(key: String, v: Float)
     fun setOffset(key: String, ms: Double)
     fun nudgeOffset(key: String, deltaMs: Double)
+    fun setChannelMode(key: String, mode: ChannelMode)
+    fun rename(key: String, name: String)
+    fun setMasterVolume(v: Float)
     fun openBluetoothSettings()
     fun grantSpotifyAccess()
     fun openSpotify()
