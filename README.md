@@ -6,9 +6,13 @@ It is an Android app (Kotlin + Jetpack Compose) with layouts for the **Galaxy Z 
 You keep using Spotify as normal. BluemBox picks up what Spotify plays and sends it to every connected
 speaker. It delays each speaker by the right amount so all of them hit the beat together.
 
-| Cover screen | Inner screen (open) | Inner screen (Flex / tabletop) |
+| Cover: before the party | Cover: live | Cover: scrolled (mini player) |
 |---|---|---|
-| ![](docs/screenshots/cover.png) | ![](docs/screenshots/inner_flat.png) | ![](docs/screenshots/inner_tabletop.png) |
+| ![](docs/screenshots/cover_setup.png) | ![](docs/screenshots/cover.png) | ![](docs/screenshots/cover_scrolled.png) |
+
+| Inner screen (open) | Inner screen (Flex / tabletop) |
+|---|---|
+| ![](docs/screenshots/inner_flat.png) | ![](docs/screenshots/inner_tabletop.png) |
 
 ## How it works
 
@@ -49,6 +53,15 @@ Spotify ──(AudioPlaybackCapture)──► CaptureHistory (8 s ring, frame-in
 | Cover screen (~412 dp wide) | One column with thumb-reachable controls. Speaker fine-tune folds away. |
 | Inner screen, flat or book | Two panes split **at the hinge**: now playing and party controls on the left, speaker grid on the right. |
 | Half-folded on a table (Flex mode) | "Stage" (art and live sync timeline) on the top half, controls and speakers on the bottom half. |
+
+Other UI details:
+- **Ambient glow:** the background takes its colour from the current album art and gets brighter while the party is live.
+- **Get ready checklist** before the party starts: Spotify installed, now-playing access, and connected speakers, each with a one-tap fix.
+- **Cover-screen mini player:** once you scroll past the big controls, play/pause and the party switch stay pinned under your thumb.
+- **Live feedback:** a pulsing LIVE indicator, an equaliser in the party button, and a sync timeline with a spread
+  summary ("Tight · 1.0 ms spread").
+- Haptic ticks on delay nudges and speaker switches, a confirmation before resetting sync, and an empty state
+  when no speakers are connected.
 
 Folding and unfolding is handled without recreating the activity (`configChanges`), so playback and UI state carry
 over between the two screens.

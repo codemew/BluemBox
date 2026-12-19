@@ -14,6 +14,7 @@ interface PartyActions {
     fun nudgeOffset(key: String, deltaMs: Double)
     fun openBluetoothSettings()
     fun grantSpotifyAccess()
+    fun openSpotify()
     fun playPause()
     fun next()
     fun previous()

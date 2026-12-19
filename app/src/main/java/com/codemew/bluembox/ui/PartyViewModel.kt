@@ -35,6 +35,7 @@ class PartyViewModel(app: Application) : AndroidViewModel(app), PartyActions {
     override fun nudgeOffset(key: String, deltaMs: Double) = setOffset(key, devices.settingsFor(key).userOffsetMs + deltaMs)
 
     override fun grantSpotifyAccess() { a.startActivity(spotify.accessSettingsIntent()) }
+    override fun openSpotify() = spotify.openSpotify()
     override fun playPause() = spotify.playPause()
     override fun next() = spotify.next()
     override fun previous() = spotify.previous()

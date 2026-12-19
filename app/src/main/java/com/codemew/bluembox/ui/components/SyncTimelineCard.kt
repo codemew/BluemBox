@@ -29,9 +29,21 @@ import kotlin.math.abs
 fun SyncTimelineCard(state: PartyState, modifier: Modifier = Modifier) {
     val rows = state.speakers.filter { it.active }
     PartyCard(modifier) {
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text("Sync", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            Text("±$RANGE ms around the beat", style = MaterialTheme.typography.labelSmall, color = Party.Muted)
+        val offsets = rows.map { it.offsetFromPartyMs - (if (it.device.isSpotifyDirect) 0.0 else it.userOffsetMs) }.filter { !it.isNaN() }
+        val spread = if (offsets.size >= 2) offsets.max() - offsets.min() else Double.NaN
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Sync", style = MaterialTheme.typography.titleMedium)
+                Text("±$RANGE ms around the beat", style = MaterialTheme.typography.labelSmall, color = Party.Muted)
+            }
+            if (!spread.isNaN()) {
+                val (label, color) = when {
+                    spread < 3 -> "Tight" to Party.Green
+                    spread < 15 -> "Close" to Party.Amber
+                    else -> "Drifting" to Party.Red
+                }
+                StatusPill("$label • ${fmtMs(spread)} spread", color)
+            }
         }
         if (rows.isEmpty()) {
             Text("No speakers playing yet.", style = MaterialTheme.typography.bodySmall, color = Party.Muted)
