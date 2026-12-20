@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.1 (2026-12-19)
+## 1.1.0 (2026-12-20)
 
 ### Fixed
 - A second classic Bluetooth speaker that's connected but gets no audio from Android was listed as
