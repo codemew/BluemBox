@@ -253,7 +253,7 @@ private fun TwoPaneLayout(c: ContentModel, a: Actions, layout: PartyLayout.TwoPa
             c.state.warnings.takeIf { it.isNotEmpty() }?.let { w ->
                 item(span = { GridItemSpan(maxLineSpan) }) { WarningsCard(w) }
             }
-            c.startError?.let { e -> item(span = { GridItemSpan(maxLineSpan) }) { WarningsCard(listOf(e)) } }
+            c.startError?.takeUnless { c.dualAudio }?.let { e -> item(span = { GridItemSpan(maxLineSpan) }) { WarningsCard(listOf(e)) } }
             if (c.dualAudio) {
                 item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle("Speakers", "${c.state.connectedBluetooth.size} connected") }
                 item(span = { GridItemSpan(maxLineSpan) }) { ConnectedSpeakersCard(c.state, a.vm::openBluetoothSettings) }
@@ -337,7 +337,7 @@ private fun Scenes(c: ContentModel, a: Actions) =
     ScenesCard(c.scenes, onApply = a.vm::applyScene, onSave = a.vm::saveScene, onDelete = a.vm::deleteScene)
 
 private fun LazyListScope.warnings(c: ContentModel) {
-    val all = listOfNotNull(c.startError) + c.state.warnings
+    val all = listOfNotNull(c.startError?.takeUnless { c.dualAudio }) + c.state.warnings
     if (all.isNotEmpty()) item { WarningsCard(all) }
 }
 

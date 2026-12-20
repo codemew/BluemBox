@@ -14,8 +14,8 @@ android {
         // reliable AudioPlaybackCapture. Galaxy Z Fold devices ship far above this.
         minSdk = 33
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.2.1"
     }
 
     // Release signing: pass a real key with -Pbluembox.keystore=... (or BLUEMBOX_KEYSTORE etc. env vars).
