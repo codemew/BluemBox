@@ -3,8 +3,20 @@
 Play Spotify on **several Bluetooth speakers at once, in sync**, so they sound like one big party system.
 It is an Android app (Kotlin + Jetpack Compose) with layouts for the **Galaxy Z Fold** cover screen and inner screen.
 
-You keep using Spotify as normal. BluemBox picks up what Spotify plays and sends it to every connected
-speaker. It delays each speaker by the right amount so all of them hit the beat together.
+You keep using Spotify as normal. There are two ways to run the party:
+
+- **Samsung Dual audio (default).** Tap **Start party** and tick two speakers in **Media output**. The phone's own
+  Bluetooth plays to both. BluemBox doesn't capture anything, so Android doesn't ask to share or record the screen.
+  Samsung keeps the pair together; the delay of each speaker can't be tuned.
+- **BluemBox Sync.** BluemBox captures what Spotify plays and sends it to every output Android exposes. It delays each
+  speaker by the right amount so all of them hit the beat together, with Auto-Sync and manual fine-tuning. Android
+  asks for screen-capture consent to allow this (only audio is used).
+
+| Dual audio (cover) | Dual audio (inner screen) |
+|---|---|
+| ![](docs/screenshots/cover_dual.png) | ![](docs/screenshots/inner_dual.png) |
+
+BluemBox Sync:
 
 | Cover: before the party | Cover: live | Cover: scrolled (mini player) |
 |---|---|---|
@@ -24,6 +36,8 @@ Spotify ──(AudioPlaybackCapture)──► CaptureHistory (8 s ring, frame-in
                      │                  │                  │            setPreferredDevice)
                  speaker 1          speaker 2          speaker N
 ```
+
+The rest of this section describes BluemBox Sync.
 
 1. **Capture.** When you start the party, Android asks for permission to capture. BluemBox then records Spotify's output
    with `AudioPlaybackCaptureConfiguration`, limited to Spotify's UID by default (toggle "Capture Spotify only").

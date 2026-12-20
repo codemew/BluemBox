@@ -19,7 +19,8 @@ import kotlinx.coroutines.launch
 /**
  * Quick Settings tile: start or stop the party from the notification shade. Useful on the
  * Fold's cover screen, where opening the full app takes more taps.
- * Starting still goes through the activity, because Android must ask for capture consent.
+ * Starting goes through the activity: in Dual audio mode it opens Media output; in Sync mode
+ * Android must ask for capture consent there.
  */
 class PartyTileService : TileService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)

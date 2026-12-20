@@ -17,6 +17,7 @@ import androidx.window.layout.WindowInfoTracker
 import com.codemew.bluembox.service.PartyService
 import com.codemew.bluembox.ui.PartyApp
 import com.codemew.bluembox.ui.PartyViewModel
+import com.codemew.bluembox.devices.PartyMode
 import com.codemew.bluembox.ui.theme.BluemBoxTheme
 
 class MainActivity : ComponentActivity() {
@@ -63,7 +64,18 @@ class MainActivity : ComponentActivity() {
         vm.onResume()
     }
 
+    private val bluetoothPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        vm.devices.refresh()
+        vm.openOutputSwitcher()
+    }
+
     private fun startParty() {
+        if (vm.state.value.mode == PartyMode.DUAL_AUDIO) {
+            // Samsung Dual audio: the phone's own Bluetooth plays to both speakers. No capture, no screen sharing.
+            if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) vm.openOutputSwitcher()
+            else bluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+            return
+        }
         val needed = listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.POST_NOTIFICATIONS)
             .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (needed.isEmpty()) launchProjection() else permissionLauncher.launch(needed.toTypedArray())

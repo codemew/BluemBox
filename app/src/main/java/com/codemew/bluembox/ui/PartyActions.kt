@@ -1,6 +1,7 @@
 package com.codemew.bluembox.ui
 
 import com.codemew.bluembox.devices.ChannelMode
+import com.codemew.bluembox.devices.PartyMode
 
 /** Everything the party screen can ask for. Implemented by [PartyViewModel]; faked in screenshot tests. */
 interface PartyActions {
@@ -10,6 +11,7 @@ interface PartyActions {
     fun resetSync()
     fun toggleClicks()
     fun setSpotifyOnly(v: Boolean)
+    fun setPartyMode(mode: PartyMode)
     fun setEnabled(key: String, v: Boolean)
     fun setVolume(key: String, v: Float)
     fun setOffset(key: String, ms: Double)

@@ -18,6 +18,15 @@ data class OutputDevice(
 )
 
 /** Which part of the stereo signal a speaker plays. LEFT + RIGHT on two speakers = a stereo pair. */
+/**
+ * How the party plays.
+ * - [DUAL_AUDIO]: Samsung's built-in Dual audio sends the phone's media to two Bluetooth speakers.
+ *   No screen-capture consent; Samsung keeps the pair together, BluemBox can't delay them one by one.
+ * - [SYNC]: BluemBox captures the audio (needs Android's screen-capture consent) and streams it to every
+ *   output with per-speaker delay, Auto-Sync and drift correction.
+ */
+enum class PartyMode { DUAL_AUDIO, SYNC }
+
 enum class ChannelMode(val label: String) { STEREO("Stereo"), LEFT("Left"), RIGHT("Right"), MONO("Mono") }
 
 /** A saved speaker setup ("Backyard", "Living room"): which speakers play, on which channel, how loud. */

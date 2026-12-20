@@ -16,6 +16,7 @@ import com.codemew.bluembox.devices.DeviceKind
 import com.codemew.bluembox.devices.DeviceRepository
 import com.codemew.bluembox.devices.OutputDevice
 import com.codemew.bluembox.devices.PairedSpeaker
+import com.codemew.bluembox.devices.PartyMode
 import com.codemew.bluembox.spotify.SpotifyBridge
 import com.codemew.bluembox.service.PartyService
 import com.codemew.bluembox.sync.AutoSync
@@ -96,7 +97,13 @@ data class PartyState(
     val volumesMatched: Boolean = false,
     /** Speakers connected over Bluetooth that Android gives no audio output (classic Bluetooth plays to one at a time). */
     val standby: List<PairedSpeaker> = emptyList(),
+    val mode: PartyMode = PartyMode.DUAL_AUDIO,
 ) {
+    /** Bluetooth speakers connected to the phone, whether or not Android gives them an audio output. */
+    val connectedBluetooth: List<String>
+        get() = speakers.filter { it.device.kind == DeviceKind.BLUETOOTH || it.device.kind == DeviceKind.LE_AUDIO }
+            .map { it.displayName } + standby.map { it.name }
+
     val loudnessSpreadDb: Double get() = SyncMath.loudnessSpreadDb(loudnessDb.values)
     /** Playing speakers that Auto-Sync hasn't measured yet. */
     val uncalibrated: List<SpeakerStatus>
@@ -123,7 +130,7 @@ class PartyEngine(
     private val sinks = HashMap<String, SpeakerSink>()
     private val sinkDeviceIds = HashMap<String, Int>()
 
-    private val _state = MutableStateFlow(PartyState())
+    private val _state = MutableStateFlow(PartyState(mode = devices.partyMode))
     val state: StateFlow<PartyState> = _state.asStateFlow()
 
     private var projection: MediaProjection? = null
@@ -181,10 +188,15 @@ class PartyEngine(
         try { projection?.stop() } catch (_: Exception) {}
         projection = null
         soloKey = null
-        _state.update { PartyState(spotifyOnly = it.spotifyOnly) }
+        _state.update { PartyState(spotifyOnly = it.spotifyOnly, mode = it.mode) }
     }
 
     val isRunning: Boolean get() = capturing
+
+    fun setPartyMode(mode: PartyMode) {
+        devices.partyMode = mode
+        _state.update { it.copy(mode = mode) }
+    }
 
     fun setSpotifyOnly(only: Boolean) {
         _state.update { it.copy(spotifyOnly = only) }
@@ -408,6 +420,7 @@ class PartyEngine(
                 loudnessDb = currentLoudness(settings),
                 volumesMatched = volumesMatched,
                 standby = devices.standby.value,
+                mode = devices.partyMode,
             )
         }
     }
@@ -423,6 +436,8 @@ class PartyEngine(
                 w += "${s.displayName} gets Spotify directly from Android and is ${(-s.offsetFromPartyMs).toInt()} ms ahead of the party. It can't be delayed - in the output switcher, make the slowest speaker (or the phone) the active output."
             }
         }
+        // Dual audio mode doesn't capture or delay anything; the Dual audio card explains what to do.
+        if (devices.partyMode == PartyMode.DUAL_AUDIO && !capturing) return w
         val bt = statuses.count { it.device.kind == DeviceKind.BLUETOOTH || it.device.kind == DeviceKind.LE_AUDIO }
         val standby = devices.standby.value
         if (standby.isNotEmpty()) {

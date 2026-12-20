@@ -63,6 +63,9 @@ import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowLayoutInfo
 import com.codemew.bluembox.audio.PartyState
 import com.codemew.bluembox.devices.DeviceKind
+import com.codemew.bluembox.devices.PartyMode
+import com.codemew.bluembox.ui.components.ConnectedSpeakersCard
+import com.codemew.bluembox.ui.components.DualAudioCard
 import com.codemew.bluembox.devices.PairedSpeaker
 import com.codemew.bluembox.spotify.NowPlaying
 import com.codemew.bluembox.ui.components.HelpDialog
@@ -168,7 +171,10 @@ data class ContentModel(
     val startError: String?,
     val spotifyInstalled: Boolean,
     val scenes: List<Scene> = emptyList(),
-)
+) {
+    /** Dual audio mode, and no Sync party left running. */
+    val dualAudio: Boolean get() = state.mode == PartyMode.DUAL_AUDIO && !state.running
+}
 
 private class Actions(
     val vm: PartyActions,
@@ -248,6 +254,12 @@ private fun TwoPaneLayout(c: ContentModel, a: Actions, layout: PartyLayout.TwoPa
                 item(span = { GridItemSpan(maxLineSpan) }) { WarningsCard(w) }
             }
             c.startError?.let { e -> item(span = { GridItemSpan(maxLineSpan) }) { WarningsCard(listOf(e)) } }
+            if (c.dualAudio) {
+                item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle("Speakers", "${c.state.connectedBluetooth.size} connected") }
+                item(span = { GridItemSpan(maxLineSpan) }) { ConnectedSpeakersCard(c.state, a.vm::openBluetoothSettings) }
+                item(span = { GridItemSpan(maxLineSpan) }) { PairedSpeakersCard(c.paired, a.vm::openBluetoothSettings) }
+                return@LazyVerticalGrid
+            }
             item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle("Speakers", "${c.state.speakers.count { it.active }} live") }
             if (c.state.speakers.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { EmptySpeakersCard(a.vm::openBluetoothSettings) }
             items(c.state.speakers, key = { it.device.key }) { s -> SpeakerCard(s, a.vm, expandedByDefault = true) }
@@ -291,6 +303,10 @@ private fun TabletopLayout(c: ContentModel, a: Actions, layout: PartyLayout.Tabl
 
 @Composable
 private fun PartyControls(c: ContentModel, a: Actions, compact: Boolean) {
+    if (c.dualAudio) {
+        DualAudioCard(c.state, compact, onStart = a.onStartParty, onUseSync = { a.vm.setPartyMode(PartyMode.SYNC) })
+        return
+    }
     PartyControlsCard(
         state = c.state,
         compact = compact,
@@ -304,6 +320,7 @@ private fun PartyControls(c: ContentModel, a: Actions, compact: Boolean) {
         onMasterVolume = a.vm::setMasterVolume,
         onSleepTimer = a.vm::setSleepTimer,
         onMatchVolumes = a.vm::matchVolumes,
+        onUseDualAudio = { a.vm.setPartyMode(PartyMode.DUAL_AUDIO) },
     )
 }
 
@@ -325,7 +342,7 @@ private fun LazyListScope.warnings(c: ContentModel) {
 }
 
 private fun LazyListScope.setup(c: ContentModel, a: Actions) {
-    if (!c.state.running) item {
+    if (!c.state.running && !c.dualAudio) item {
         SetupChecklistCard(
             state = c.state, spotifyInstalled = c.spotifyInstalled, hasAccess = c.access,
             onInstallSpotify = a.vm::openSpotify, onGrantAccess = a.vm::grantSpotifyAccess,
@@ -335,6 +352,12 @@ private fun LazyListScope.setup(c: ContentModel, a: Actions) {
 }
 
 private fun LazyListScope.speakers(c: ContentModel, a: Actions) {
+    if (c.dualAudio) {
+        item { SectionTitle("Speakers", "${c.state.connectedBluetooth.size} connected") }
+        item { ConnectedSpeakersCard(c.state, a.vm::openBluetoothSettings) }
+        item { PairedSpeakersCard(c.paired, a.vm::openBluetoothSettings) }
+        return
+    }
     item { SectionTitle("Speakers", "${c.state.speakers.count { it.active }} live") }
     if (c.state.speakers.isEmpty()) item { EmptySpeakersCard(a.vm::openBluetoothSettings) }
     items(c.state.speakers, key = { it.device.key }) { s -> SpeakerCard(s, a.vm, expandedByDefault = false) }
