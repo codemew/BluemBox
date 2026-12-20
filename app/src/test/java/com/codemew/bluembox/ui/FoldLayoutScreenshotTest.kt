@@ -58,6 +58,7 @@ class FoldLayoutScreenshotTest {
 
     private val content = ContentModel(
         state = PartyState(
+            mode = com.codemew.bluembox.devices.PartyMode.SYNC,
             running = true, captureLevelDb = -14f, partyLagMs = 262.0, masterVolume = 0.8f, sleepRemainingMs = 42 * 60_000L,
             loudnessDb = mapOf("k-Sony ULT Field 1" to -18.0, "k-Galaxy Buds Core" to -24.5),
             speakers = listOf(
@@ -98,6 +99,7 @@ class FoldLayoutScreenshotTest {
         override fun resetSync() {}
         override fun toggleClicks() {}
         override fun setSpotifyOnly(v: Boolean) {}
+        override fun setPartyMode(mode: com.codemew.bluembox.devices.PartyMode) {}
         override fun setEnabled(key: String, v: Boolean) {}
         override fun setVolume(key: String, v: Float) {}
         override fun setOffset(key: String, ms: Double) {}
@@ -162,6 +164,7 @@ class FoldLayoutScreenshotTest {
         "cover_standby", "w412dp-h2000dp-xxhdpi", null,
         model = content.copy(
             state = PartyState(
+                mode = com.codemew.bluembox.devices.PartyMode.SYNC,
                 speakers = listOf(
                     speaker("Fenda F550X", DeviceKind.BLUETOOTH, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, direct = true, calibrated = false),
                     speaker("Phone speaker", DeviceKind.PHONE_SPEAKER, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, enabled = false),
@@ -171,6 +174,27 @@ class FoldLayoutScreenshotTest {
             ),
             paired = emptyList(),
         ),
+    )
+
+    // Samsung Dual audio mode (the default): no capture, the phone's Bluetooth plays to both speakers.
+    private val dualAudio = content.copy(
+        state = PartyState(
+            mode = com.codemew.bluembox.devices.PartyMode.DUAL_AUDIO,
+            speakers = listOf(
+                speaker("Fenda F550X", DeviceKind.BLUETOOTH, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, direct = true),
+                speaker("Phone speaker", DeviceKind.PHONE_SPEAKER, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, enabled = false),
+            ),
+            standby = listOf(PairedSpeaker("AA:BB:CC:DD:EE:FF", "JBL SB510")),
+        ),
+        paired = emptyList(),
+    )
+
+    @Test fun coverScreenDualAudio() = shoot("cover_dual", "w412dp-h1400dp-xxhdpi", null, model = dualAudio)
+
+    @Test fun innerScreenDualAudio() = shoot(
+        "inner_dual", "w884dp-h832dp-xhdpi",
+        WindowLayoutInfo(listOf(fold(Rect(884, 0, 884, 1664), FoldingFeature.Orientation.VERTICAL, FoldingFeature.State.FLAT))),
+        model = dualAudio,
     )
 
     @Test fun coverScreenScrolledMiniPlayer() = shoot("cover_scrolled", "w412dp-h915dp-xxhdpi", null, scrollTo = 6)

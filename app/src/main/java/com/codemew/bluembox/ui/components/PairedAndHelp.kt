@@ -126,7 +126,10 @@ fun HelpDialog(onDismiss: () -> Unit) {
         title = { Text("How BluemBox works") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Para("1. You play music in Spotify as usual. BluemBox captures what Spotify plays (Android asks you to allow capture when the party starts).")
+                Text("Samsung Dual audio (default)", style = MaterialTheme.typography.titleSmall)
+                Para("Connect two Bluetooth speakers, tap Start party and tick both in Media output. The phone's own Bluetooth plays to both, so nothing is captured and no screen sharing is asked for. Samsung keeps the pair together; their delays can't be tuned one by one.")
+                Text("BluemBox Sync", style = MaterialTheme.typography.titleSmall)
+                Para("1. You play music in Spotify as usual. BluemBox captures what Spotify plays. Android shows its screen-sharing consent for this; only audio is used.")
                 Para("2. It streams that audio to every connected speaker at once, each through its own stream.")
                 Para("3. Every Bluetooth speaker has a different delay. BluemBox reads each speaker's latency from Android continuously and holds the faster speakers back so all of them land on the same beat, correcting clock drift for as long as the party runs.")
                 Para("4. Auto-Sync listens through the microphone while each speaker plays alone, and measures exactly when its sound reaches the room. This catches delays Android can't see.")

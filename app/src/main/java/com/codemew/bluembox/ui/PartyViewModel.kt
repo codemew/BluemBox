@@ -9,6 +9,7 @@ import androidx.lifecycle.AndroidViewModel
 import com.codemew.bluembox.BluemBoxApp
 import com.codemew.bluembox.audio.TestSignal
 import com.codemew.bluembox.devices.ChannelMode
+import com.codemew.bluembox.devices.PartyMode
 import com.codemew.bluembox.service.PartyService
 
 class PartyViewModel(app: Application) : AndroidViewModel(app), PartyActions {
@@ -31,6 +32,11 @@ class PartyViewModel(app: Application) : AndroidViewModel(app), PartyActions {
     override fun resetSync() = engine.resetSync()
     override fun toggleClicks() = engine.setTestSignal(if (engine.testSignal == TestSignal.CLICKS) TestSignal.NONE else TestSignal.CLICKS)
     override fun setSpotifyOnly(v: Boolean) = engine.setSpotifyOnly(v)
+    override fun setPartyMode(mode: PartyMode) {
+        // Dual audio needs no capture, so a running Sync party ends when switching to it.
+        if (mode == PartyMode.DUAL_AUDIO && engine.isRunning) PartyService.stop(a)
+        engine.setPartyMode(mode)
+    }
 
     override fun setEnabled(key: String, v: Boolean) = devices.update(key) { it.copy(enabled = v) }
     override fun setVolume(key: String, v: Float) = devices.update(key) { it.copy(volume = v) }

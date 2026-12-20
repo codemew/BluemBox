@@ -189,6 +189,10 @@ class DeviceRepository(private val context: Context) {
     } catch (_: Exception) { emptyList() }
 
     /** Party-wide volume multiplier (0..1). */
+    var partyMode: PartyMode
+        get() = prefs.getString("party.mode", null)?.let { runCatching { PartyMode.valueOf(it) }.getOrNull() } ?: PartyMode.DUAL_AUDIO
+        set(v) { prefs.edit { putString("party.mode", v.name) } }
+
     var masterVolume: Float
         get() = prefs.getFloat("master.volume", 1f)
         set(v) { prefs.edit { putFloat("master.volume", v.coerceIn(0f, 1f)) } }

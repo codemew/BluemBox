@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.background
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -68,6 +69,7 @@ fun PartyControlsCard(
     onMasterVolume: (Float) -> Unit,
     onSleepTimer: (Int?) -> Unit,
     onMatchVolumes: () -> Unit,
+    onUseDualAudio: () -> Unit,
 ) {
     var confirmReset by rememberSaveable { mutableStateOf(false) }
     PartyCard {
@@ -172,9 +174,10 @@ fun PartyControlsCard(
             }
         } else {
             Text(
-                "Connect your speakers, play music in Spotify, then start the party. BluemBox mirrors Spotify to every speaker and keeps them in lock-step.",
+                "BluemBox Sync: play music in Spotify, then start the party. BluemBox captures the phone's audio (Android asks to share or record your screen; only audio is used) and keeps every speaker in lock-step.",
                 style = MaterialTheme.typography.bodySmall, color = Party.Muted,
             )
+            TextButton(onClick = onUseDualAudio, modifier = Modifier.heightIn(min = 44.dp)) { Text("Use Samsung Dual audio instead (no screen sharing)") }
         }
     }
 }

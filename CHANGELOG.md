@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.0 (2026-12-20)
+
+### Added
+- **Samsung Dual audio mode, now the default.** Start party opens Android's **Media output** panel, where Galaxy
+  phones let you tick two Bluetooth speakers. The phone's own Bluetooth plays to both, so BluemBox captures nothing
+  and Android no longer asks to share or record the screen. The card lists your connected speakers and walks through
+  the three steps. The Quick Settings tile and the Start party shortcut follow the chosen mode.
+
+### Changed
+- The capture-based party is now **BluemBox Sync**, an optional mode for per-speaker delay, Auto-Sync and drift
+  correction across Bluetooth, LE Audio, USB and wired outputs. Switch between the two from the party card; the
+  choice is remembered.
+
 ## 1.1.0 (2026-12-20)
 
 ### Fixed
