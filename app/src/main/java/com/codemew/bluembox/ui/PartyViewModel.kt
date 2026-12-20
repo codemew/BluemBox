@@ -35,6 +35,7 @@ class PartyViewModel(app: Application) : AndroidViewModel(app), PartyActions {
     override fun setPartyMode(mode: PartyMode) {
         // Dual audio needs no capture, so a running Sync party ends when switching to it.
         if (mode == PartyMode.DUAL_AUDIO && engine.isRunning) PartyService.stop(a)
+        if (mode == PartyMode.DUAL_AUDIO) PartyService.lastError.value = null
         engine.setPartyMode(mode)
     }
 

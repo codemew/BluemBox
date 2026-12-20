@@ -99,6 +99,11 @@ data class PartyState(
     val standby: List<PairedSpeaker> = emptyList(),
     val mode: PartyMode = PartyMode.DUAL_AUDIO,
 ) {
+    /** Bluetooth speakers Android currently sends media to (two once Samsung Dual audio is on). */
+    val bluetoothPlaying: List<String>
+        get() = speakers.filter { it.device.isSpotifyDirect && (it.device.kind == DeviceKind.BLUETOOTH || it.device.kind == DeviceKind.LE_AUDIO) }
+            .map { it.displayName }
+
     /** Bluetooth speakers connected to the phone, whether or not Android gives them an audio output. */
     val connectedBluetooth: List<String>
         get() = speakers.filter { it.device.kind == DeviceKind.BLUETOOTH || it.device.kind == DeviceKind.LE_AUDIO }

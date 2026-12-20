@@ -42,6 +42,8 @@ import com.codemew.bluembox.ui.theme.Party
 @Composable
 fun DualAudioCard(state: PartyState, compact: Boolean, onStart: () -> Unit, onUseSync: () -> Unit) {
     val connected = state.connectedBluetooth.size
+    val playing = state.bluetoothPlaying
+    val onBoth = playing.size >= 2
     PartyCard {
         GradientBox(
             Party.Glow,
@@ -52,8 +54,11 @@ fun DualAudioCard(state: PartyState, compact: Boolean, onStart: () -> Unit, onUs
                 Icon(Icons.Rounded.SpeakerGroup, null)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f, fill = false)) {
-                    Text("Start party", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("Pick both speakers in Media output", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.8f))
+                    Text(if (onBoth) "Party on" else "Start party", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (onBoth) "Playing on ${playing.joinToString(" + ")}" else "Follow step 2 to add the second speaker",
+                        style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.8f),
+                    )
                 }
             }
         }
@@ -67,11 +72,22 @@ fun DualAudioCard(state: PartyState, compact: Boolean, onStart: () -> Unit, onUs
             },
             done = connected >= 2,
         )
-        Step(2, "Tap Start party and tick both speakers in Media output", done = false)
-        Step(3, "Play music in Spotify or any app", done = false)
+        Step(
+            2,
+            if (onBoth) "Dual audio is on: Android plays to both speakers"
+            else "Swipe down the quick panel, tap Media output under the music player, and tick both speakers",
+            done = onBoth,
+        )
+        Step(3, "Play music in Spotify or any app", done = onBoth && state.speakers.isNotEmpty())
         Text(
-            "No screen sharing needed. Samsung keeps the two speakers together. If one still lags, BluemBox Sync can " +
-                "delay each speaker separately; it asks Android for permission to capture the phone's audio.",
+            when {
+                onBoth -> "Samsung keeps the two speakers together. If one still lags, BluemBox Sync can delay each speaker separately."
+                playing.isNotEmpty() -> "Right now Android plays only to ${playing.first()}. Start party opens Android's output switcher, which " +
+                    "picks one speaker at a time; the Dual audio tick boxes are in the quick panel's Media output. If they don't " +
+                    "appear there, this phone doesn't offer Dual audio for these speakers. BluemBox Sync with a USB or AUX " +
+                    "output is then the way to use both."
+                else -> "No screen sharing needed. Samsung keeps the two speakers together; their delays can't be tuned one by one."
+            },
             style = MaterialTheme.typography.bodySmall, color = Party.Muted,
         )
         TextButton(onClick = onUseSync, modifier = Modifier.heightIn(min = 44.dp)) { Text("Use BluemBox Sync instead") }

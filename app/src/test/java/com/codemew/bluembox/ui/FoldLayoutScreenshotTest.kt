@@ -184,12 +184,23 @@ class FoldLayoutScreenshotTest {
                 speaker("Fenda F550X", DeviceKind.BLUETOOTH, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, direct = true),
                 speaker("Phone speaker", DeviceKind.PHONE_SPEAKER, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, enabled = false),
             ),
-            standby = listOf(PairedSpeaker("AA:BB:CC:DD:EE:FF", "JBL SB510")),
+            standby = listOf(PairedSpeaker("AA:BB:CC:DD:EE:FF", "JBL CINEMA SB510")),
         ),
         paired = emptyList(),
+        startError = "Party mode needs permission to capture audio playing on the phone.",
     )
 
     @Test fun coverScreenDualAudio() = shoot("cover_dual", "w412dp-h1400dp-xxhdpi", null, model = dualAudio)
+
+    @Test fun coverScreenDualAudioOn() = shoot(
+        "cover_dual_on", "w412dp-h1400dp-xxhdpi", null,
+        model = dualAudio.copy(
+            state = dualAudio.state.copy(
+                speakers = dualAudio.state.speakers + speaker("JBL CINEMA SB510", DeviceKind.BLUETOOTH, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, direct = true),
+                standby = emptyList(),
+            ),
+        ),
+    )
 
     @Test fun innerScreenDualAudio() = shoot(
         "inner_dual", "w884dp-h832dp-xhdpi",

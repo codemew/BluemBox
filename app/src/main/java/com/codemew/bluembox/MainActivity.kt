@@ -72,6 +72,7 @@ class MainActivity : ComponentActivity() {
     private fun startParty() {
         if (vm.state.value.mode == PartyMode.DUAL_AUDIO) {
             // Samsung Dual audio: the phone's own Bluetooth plays to both speakers. No capture, no screen sharing.
+            PartyService.lastError.value = null
             if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) vm.openOutputSwitcher()
             else bluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
             return

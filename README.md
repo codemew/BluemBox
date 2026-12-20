@@ -5,8 +5,9 @@ It is an Android app (Kotlin + Jetpack Compose) with layouts for the **Galaxy Z 
 
 You keep using Spotify as normal. There are two ways to run the party:
 
-- **Samsung Dual audio (default).** Tap **Start party** and tick two speakers in **Media output**. The phone's own
-  Bluetooth plays to both. BluemBox doesn't capture anything, so Android doesn't ask to share or record the screen.
+- **Samsung Dual audio (default).** Swipe down the quick panel, tap **Media output** under the music player and tick
+  both speakers. The phone's own Bluetooth plays to both, and BluemBox confirms it. If Media output shows no tick
+  boxes, the phone doesn't offer Dual audio for those speakers; use BluemBox Sync with a USB or AUX output instead. BluemBox doesn't capture anything, so Android doesn't ask to share or record the screen.
   Samsung keeps the pair together; the delay of each speaker can't be tuned.
 - **BluemBox Sync.** BluemBox captures what Spotify plays and sends it to every output Android exposes. It delays each
   speaker by the right amount so all of them hit the beat together, with Auto-Sync and manual fine-tuning. Android

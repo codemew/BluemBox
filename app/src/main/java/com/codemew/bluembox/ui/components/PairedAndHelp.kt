@@ -127,7 +127,7 @@ fun HelpDialog(onDismiss: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Samsung Dual audio (default)", style = MaterialTheme.typography.titleSmall)
-                Para("Connect two Bluetooth speakers, tap Start party and tick both in Media output. The phone's own Bluetooth plays to both, so nothing is captured and no screen sharing is asked for. Samsung keeps the pair together; their delays can't be tuned one by one.")
+                Para("Connect two Bluetooth speakers, swipe down the quick panel, tap Media output under the music player and tick both. The phone's own Bluetooth plays to both, so nothing is captured and no screen sharing is asked for. Samsung keeps the pair together; their delays can't be tuned one by one.")
                 Text("BluemBox Sync", style = MaterialTheme.typography.titleSmall)
                 Para("1. You play music in Spotify as usual. BluemBox captures what Spotify plays. Android shows its screen-sharing consent for this; only audio is used.")
                 Para("2. It streams that audio to every connected speaker at once, each through its own stream.")
