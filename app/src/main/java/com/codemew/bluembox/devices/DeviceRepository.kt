@@ -1,6 +1,7 @@
 package com.codemew.bluembox.devices
 
 import android.Manifest
+import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
@@ -38,6 +39,15 @@ class DeviceRepository(private val context: Context) {
     /** Connected over Bluetooth, but Android gives them no audio output (classic Bluetooth plays to one at a time). */
     private val _standby = MutableStateFlow<List<PairedSpeaker>>(emptyList())
     val standby: StateFlow<List<PairedSpeaker>> = _standby.asStateFlow()
+
+    /**
+     * Speakers the Bluetooth stack is streaming music to right now. This is the only place Samsung Dual audio
+     * shows up per speaker: AudioManager lists a single Bluetooth output however many speakers it feeds.
+     */
+    private val _streaming = MutableStateFlow<List<PairedSpeaker>>(emptyList())
+    val streaming: StateFlow<List<PairedSpeaker>> = _streaming.asStateFlow()
+
+    val outputPanel = MediaOutputPanel(context)
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val btProxies = java.util.concurrent.ConcurrentHashMap<Int, BluetoothProfile>()
@@ -94,6 +104,7 @@ class DeviceRepository(private val context: Context) {
         val outputIds = list.map { it.info.address to (it.info.productName?.toString() ?: it.name) }
         val standby = SpeakerMatch.standby(connectedBluetoothAudio(), outputIds)
         _standby.value = standby
+        _streaming.value = streamingBluetoothAudio()
         _paired.value = pairedNotConnected(outputIds, standby)
     }
 
@@ -122,6 +133,20 @@ class DeviceRepository(private val context: Context) {
         return try {
             btProxies.values.flatMap { it.connectedDevices }.map { PairedSpeaker(it.address, it.name ?: it.address) }
         } catch (_: SecurityException) { emptyList() }
+    }
+
+    private fun streamingBluetoothAudio(): List<PairedSpeaker> {
+        if (context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return emptyList()
+        val a2dp = btProxies[BluetoothProfile.A2DP] as? BluetoothA2dp ?: return emptyList()
+        return try {
+            a2dp.connectedDevices.filter { a2dp.isA2dpPlaying(it) }.map { PairedSpeaker(it.address, it.name ?: it.address) }
+        } catch (_: SecurityException) { emptyList() }
+    }
+
+    /** Media volume of the current output, 0..1. */
+    fun mediaVolume(): Float {
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        return audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max
     }
 
     fun update(key: String, transform: (SpeakerSettings) -> SpeakerSettings) {
