@@ -36,14 +36,15 @@ import com.codemew.bluembox.ui.theme.Party
 
 /**
  * Party card for Samsung Dual audio: the phone's own Bluetooth sends media to two speakers, so
- * BluemBox needs no capture consent. "Start party" opens Android's Media output panel, where
- * Galaxy phones let you tick two speakers.
+ * BluemBox needs no capture consent. "Start party" opens Samsung's Media output panel, where two
+ * speakers can be ticked; the Bluetooth stack then tells which speakers really receive the music.
  */
 @Composable
 fun DualAudioCard(state: PartyState, compact: Boolean, onStart: () -> Unit, onUseSync: () -> Unit) {
     val connected = state.connectedBluetooth.size
     val playing = state.bluetoothPlaying
-    val onBoth = playing.size >= 2
+    val onBoth = state.playingOnBoth
+    val silent = state.connectedBluetooth.filter { it !in playing }
     PartyCard {
         GradientBox(
             Party.Glow,
@@ -56,7 +57,7 @@ fun DualAudioCard(state: PartyState, compact: Boolean, onStart: () -> Unit, onUs
                 Column(Modifier.weight(1f, fill = false)) {
                     Text(if (onBoth) "Party on" else "Start party", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
-                        if (onBoth) "Playing on ${playing.joinToString(" + ")}" else "Follow step 2 to add the second speaker",
+                        if (onBoth) "Playing on ${playing.joinToString(" + ")}" else if (state.samsungPanel) "Opens Samsung's Media output" else "Opens the output switcher",
                         style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.8f),
                     )
                 }
@@ -74,18 +75,21 @@ fun DualAudioCard(state: PartyState, compact: Boolean, onStart: () -> Unit, onUs
         )
         Step(
             2,
-            if (onBoth) "Dual audio is on: Android plays to both speakers"
-            else "Swipe down the quick panel, tap Media output under the music player, and tick both speakers",
+            when {
+                onBoth -> "Dual audio is on"
+                state.samsungPanel -> "Tap Start party and tick the circles next to both speakers"
+                else -> "Swipe down the quick panel, tap Media output, and tick the circles next to both speakers"
+            },
             done = onBoth,
         )
-        Step(3, "Play music in Spotify or any app", done = onBoth && state.speakers.isNotEmpty())
+        Step(3, "Play music in Spotify or any app", done = playing.isNotEmpty())
         Text(
             when {
                 onBoth -> "Samsung keeps the two speakers together. If one still lags, BluemBox Sync can delay each speaker separately."
-                playing.isNotEmpty() -> "Right now Android plays only to ${playing.first()}. Start party opens Android's output switcher, which " +
-                    "picks one speaker at a time; the Dual audio tick boxes are in the quick panel's Media output. If they don't " +
-                    "appear there, this phone doesn't offer Dual audio for these speakers. BluemBox Sync with a USB or AUX " +
-                    "output is then the way to use both."
+                playing.isNotEmpty() && silent.isNotEmpty() -> "Music is reaching only ${playing.first()}. Tick ${silent.joinToString(" and ")} too. " +
+                    "If the panel has no circle next to it, swipe down the quick panel and tap Media output there. No circle there " +
+                    "either means the phone doesn't offer Dual audio for this pair."
+                connected >= 2 -> "Play a song and BluemBox checks which speakers receive it. No screen sharing needed."
                 else -> "No screen sharing needed. Samsung keeps the two speakers together; their delays can't be tuned one by one."
             },
             style = MaterialTheme.typography.bodySmall, color = Party.Muted,
@@ -123,7 +127,8 @@ fun ConnectedSpeakersCard(state: PartyState, onOpenBluetooth: () -> Unit) {
                 GradientBox(Party.Cool, Modifier.size(40.dp).clip(CircleShape)) { Icon(Icons.Rounded.BluetoothAudio, null) }
                 Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(name, style = MaterialTheme.typography.titleSmall)
-                    Text("Connected", style = MaterialTheme.typography.bodySmall, color = Party.Green)
+                    val on = name in state.bluetoothPlaying
+                    Text(if (on) "Playing" else "Connected", style = MaterialTheme.typography.bodySmall, color = if (on) Party.Green else Party.Muted)
                 }
             }
         }

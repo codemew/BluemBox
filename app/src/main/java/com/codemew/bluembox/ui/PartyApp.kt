@@ -63,6 +63,8 @@ import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowLayoutInfo
 import com.codemew.bluembox.audio.PartyState
 import com.codemew.bluembox.devices.DeviceKind
+import com.codemew.bluembox.devices.MediaOutputPanel
+import com.codemew.bluembox.devices.PanelActivity
 import com.codemew.bluembox.devices.PartyMode
 import com.codemew.bluembox.ui.components.ConnectedSpeakersCard
 import com.codemew.bluembox.ui.components.DualAudioCard
@@ -101,8 +103,10 @@ fun PartyApp(vm: PartyViewModel, layoutInfo: WindowLayoutInfo?, onStartParty: ()
     val paired by vm.paired.collectAsStateWithLifecycle()
     val startError by vm.startError.collectAsStateWithLifecycle()
     val scenes by vm.scenes.collectAsStateWithLifecycle()
+    val lastPanel by vm.lastPanel.collectAsStateWithLifecycle()
+    val panelActivities = remember { vm.devices.outputPanel.samsungActivities() }
     PartyScreen(
-        content = ContentModel(state, np, access, paired, startError, vm.spotify.isInstalled, scenes),
+        content = ContentModel(state, np, access, paired, startError, vm.spotify.isInstalled, scenes, panelActivities, lastPanel),
         actions = vm,
         layoutInfo = layoutInfo,
         onStartParty = onStartParty,
@@ -160,7 +164,7 @@ fun PartyScreen(content: ContentModel, actions: PartyActions, layoutInfo: Window
     }
     }
     if (showHelp) HelpDialog { showHelp = false }
-    if (showDiagnostics) DiagnosticsDialog(content.state) { showDiagnostics = false }
+    if (showDiagnostics) DiagnosticsDialog(content.state, content.panelActivities, content.lastPanel) { showDiagnostics = false }
 }
 
 data class ContentModel(
@@ -171,6 +175,8 @@ data class ContentModel(
     val startError: String?,
     val spotifyInstalled: Boolean,
     val scenes: List<Scene> = emptyList(),
+    val panelActivities: List<PanelActivity> = emptyList(),
+    val lastPanel: MediaOutputPanel.Opened? = null,
 ) {
     /** Dual audio mode, and no Sync party left running. */
     val dualAudio: Boolean get() = state.mode == PartyMode.DUAL_AUDIO && !state.running
@@ -263,7 +269,7 @@ private fun TwoPaneLayout(c: ContentModel, a: Actions, layout: PartyLayout.TwoPa
             item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle("Speakers", "${c.state.speakers.count { it.active }} live") }
             if (c.state.speakers.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { EmptySpeakersCard(a.vm::openBluetoothSettings) }
             items(c.state.speakers, key = { it.device.key }) { s -> SpeakerCard(s, a.vm, expandedByDefault = true) }
-            if (c.state.standby.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Standby(c, a) }
+            if (c.state.silentStandby.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Standby(c, a) }
             item(span = { GridItemSpan(maxLineSpan) }) { Scenes(c, a) }
             item(span = { GridItemSpan(maxLineSpan) }) { PairedSpeakersCard(c.paired, a.vm::openBluetoothSettings) }
         }
@@ -326,7 +332,7 @@ private fun PartyControls(c: ContentModel, a: Actions, compact: Boolean) {
 
 @Composable
 private fun Standby(c: ContentModel, a: Actions) = StandbySpeakersCard(
-    standby = c.state.standby,
+    standby = c.state.silentStandby,
     playingName = c.state.speakers.firstOrNull { it.device.isSpotifyDirect && it.device.kind == DeviceKind.BLUETOOTH }?.displayName,
     onOutputSwitcher = a.vm::openOutputSwitcher,
     onOpenBluetooth = a.vm::openBluetoothSettings,
@@ -361,7 +367,7 @@ private fun LazyListScope.speakers(c: ContentModel, a: Actions) {
     item { SectionTitle("Speakers", "${c.state.speakers.count { it.active }} live") }
     if (c.state.speakers.isEmpty()) item { EmptySpeakersCard(a.vm::openBluetoothSettings) }
     items(c.state.speakers, key = { it.device.key }) { s -> SpeakerCard(s, a.vm, expandedByDefault = false) }
-    if (c.state.standby.isNotEmpty()) item { Standby(c, a) }
+    if (c.state.silentStandby.isNotEmpty()) item { Standby(c, a) }
     item { Scenes(c, a) }
     item { PairedSpeakersCard(c.paired, a.vm::openBluetoothSettings) }
 }

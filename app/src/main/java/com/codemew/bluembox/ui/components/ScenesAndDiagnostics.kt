@@ -46,6 +46,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import com.codemew.bluembox.devices.MediaOutputPanel
+import com.codemew.bluembox.devices.PanelActivity
 import com.codemew.bluembox.audio.PartyState
 import com.codemew.bluembox.devices.Scene
 import com.codemew.bluembox.ui.theme.Party
@@ -159,12 +161,18 @@ fun formatRemaining(ms: Long): String {
 // ---------------------------------------------------------------- Diagnostics
 
 /** Plain-text report for bug reports: everything needed to understand a sync problem on a real device. */
-fun buildDiagnosticsReport(state: PartyState): String = buildString {
+fun buildDiagnosticsReport(
+    state: PartyState, panelActivities: List<PanelActivity> = emptyList(), lastPanel: MediaOutputPanel.Opened? = null,
+): String = buildString {
     fun f(v: Double, unit: String = " ms") = if (v.isNaN()) "—" else String.format(Locale.US, "%.1f%s", v, unit)
     appendLine("BluemBox diagnostics")
     appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, SDK ${Build.VERSION.SDK_INT})")
     appendLine("Party: ${if (state.running) "running" else "stopped"} | party delay ${f(state.partyLagMs)} | capture ${String.format(Locale.US, "%.0f", state.captureLevelDb)} dBFS | Spotify only: ${state.spotifyOnly}")
     appendLine("Master volume: ${(state.masterVolume * 100).toInt()}% | test signal: ${state.testSignal}")
+    appendLine("Mode: ${state.mode} | media volume: ${(state.mediaVolume * 100).toInt()}%")
+    appendLine("Bluetooth streaming to: ${state.bluetoothPlaying.joinToString().ifEmpty { "nobody (nothing playing?)" }}")
+    appendLine("Samsung panel: ${MediaOutputPanel.pick(panelActivities)?.name ?: "not found"} | last opened: ${lastPanel ?: "—"}")
+    panelActivities.forEach { appendLine("    ${it.name} exported=${it.exported} enabled=${it.enabled} permission=${it.permission ?: "none"}") }
     appendLine()
     state.speakers.forEach { s ->
         appendLine("• ${s.displayName} [${s.device.kind}${if (s.device.isSpotifyDirect) ", Spotify direct" else ""}]")
@@ -181,7 +189,7 @@ fun buildDiagnosticsReport(state: PartyState): String = buildString {
             s.error?.let { appendLine("    error: $it") }
         }
     }
-    state.standby.forEach { appendLine("• ${it.name} [BLUETOOTH, connected, no audio output from Android]") }
+    state.standby.forEach { appendLine("• ${it.name} [BLUETOOTH, connected, no audio output of its own]") }
     if (state.warnings.isNotEmpty()) {
         appendLine()
         state.warnings.forEach { appendLine("! $it") }
@@ -189,9 +197,9 @@ fun buildDiagnosticsReport(state: PartyState): String = buildString {
 }
 
 @Composable
-fun DiagnosticsDialog(state: PartyState, onDismiss: () -> Unit) {
+fun DiagnosticsDialog(state: PartyState, panelActivities: List<PanelActivity>, lastPanel: MediaOutputPanel.Opened?, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val report = buildDiagnosticsReport(state)
+    val report = buildDiagnosticsReport(state, panelActivities, lastPanel)
     var copied by rememberSaveable { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,

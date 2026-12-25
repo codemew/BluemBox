@@ -180,6 +180,7 @@ class FoldLayoutScreenshotTest {
     private val dualAudio = content.copy(
         state = PartyState(
             mode = com.codemew.bluembox.devices.PartyMode.DUAL_AUDIO,
+            samsungPanel = true,
             speakers = listOf(
                 speaker("Fenda F550X", DeviceKind.BLUETOOTH, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, direct = true),
                 speaker("Phone speaker", DeviceKind.PHONE_SPEAKER, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, enabled = false),
@@ -192,15 +193,28 @@ class FoldLayoutScreenshotTest {
 
     @Test fun coverScreenDualAudio() = shoot("cover_dual", "w412dp-h1400dp-xxhdpi", null, model = dualAudio)
 
+    // Dual audio on: AudioManager still lists one Bluetooth output, but Bluetooth streams to both speakers.
     @Test fun coverScreenDualAudioOn() = shoot(
         "cover_dual_on", "w412dp-h1400dp-xxhdpi", null,
+        model = dualAudio.copy(state = dualAudio.state.copy(bluetoothPlaying = listOf("Fenda F550X", "JBL CINEMA SB510"))),
+    )
+
+    @Test fun coverScreenDualAudioOneSpeakerMuted() = shoot(
+        "cover_dual_one", "w412dp-h1400dp-xxhdpi", null,
         model = dualAudio.copy(
             state = dualAudio.state.copy(
-                speakers = dualAudio.state.speakers + speaker("JBL CINEMA SB510", DeviceKind.BLUETOOTH, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, direct = true),
-                standby = emptyList(),
+                bluetoothPlaying = listOf("Fenda F550X"), mediaVolume = 0f,
+                warnings = listOf("Media volume is at 0 on Fenda F550X, so it's silent. Turn it up with the volume keys."),
             ),
         ),
     )
+
+    @Test fun secondSpeakerFedByDualAudioIsNotReportedSilent() {
+        val on = dualAudio.state.copy(bluetoothPlaying = listOf("Fenda F550X", "JBL CINEMA SB510"))
+        org.junit.Assert.assertTrue(on.playingOnBoth)
+        org.junit.Assert.assertTrue(on.silentStandby.isEmpty())
+        org.junit.Assert.assertEquals(1, on.copy(bluetoothPlaying = listOf("Fenda F550X")).silentStandby.size)
+    }
 
     @Test fun innerScreenDualAudio() = shoot(
         "inner_dual", "w884dp-h832dp-xhdpi",

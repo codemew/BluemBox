@@ -17,6 +17,7 @@ import com.codemew.bluembox.devices.DeviceRepository
 import com.codemew.bluembox.devices.OutputDevice
 import com.codemew.bluembox.devices.PairedSpeaker
 import com.codemew.bluembox.devices.PartyMode
+import com.codemew.bluembox.devices.SpeakerMatch
 import com.codemew.bluembox.spotify.SpotifyBridge
 import com.codemew.bluembox.service.PartyService
 import com.codemew.bluembox.sync.AutoSync
@@ -98,11 +99,16 @@ data class PartyState(
     /** Speakers connected over Bluetooth that Android gives no audio output (classic Bluetooth plays to one at a time). */
     val standby: List<PairedSpeaker> = emptyList(),
     val mode: PartyMode = PartyMode.DUAL_AUDIO,
+    /** Speakers the Bluetooth stack is streaming to right now: two when Dual audio is on, none while paused. */
+    val bluetoothPlaying: List<String> = emptyList(),
+    /** Media volume of the current output, 0..1. */
+    val mediaVolume: Float = 1f,
+    /** Samsung's own Media output panel can be opened from here. */
+    val samsungPanel: Boolean = false,
 ) {
-    /** Bluetooth speakers Android currently sends media to (two once Samsung Dual audio is on). */
-    val bluetoothPlaying: List<String>
-        get() = speakers.filter { it.device.isSpotifyDirect && (it.device.kind == DeviceKind.BLUETOOTH || it.device.kind == DeviceKind.LE_AUDIO) }
-            .map { it.displayName }
+    val playingOnBoth: Boolean get() = bluetoothPlaying.size >= 2
+    /** Standby speakers that really are silent. With Dual audio on, the second speaker plays without an output of its own. */
+    val silentStandby: List<PairedSpeaker> get() = standby.filter { it.name !in bluetoothPlaying }
 
     /** Bluetooth speakers connected to the phone, whether or not Android gives them an audio output. */
     val connectedBluetooth: List<String>
@@ -426,9 +432,19 @@ class PartyEngine(
                 volumesMatched = volumesMatched,
                 standby = devices.standby.value,
                 mode = devices.partyMode,
+                bluetoothPlaying = bluetoothPlaying(statuses),
+                mediaVolume = devices.mediaVolume(),
+                samsungPanel = devices.outputPanel.samsungPanel != null,
             )
         }
     }
+
+    /** Names of the speakers Bluetooth streams to, as the speaker list shows them (nicknames included). */
+    private fun bluetoothPlaying(statuses: List<SpeakerStatus>): List<String> = devices.streaming.value.map { bt ->
+        statuses.firstOrNull {
+            it.device.kind == DeviceKind.BLUETOOTH && SpeakerMatch.same(bt.address, bt.name, it.device.info.address, it.device.info.productName.toString())
+        }?.displayName ?: bt.name
+    }.distinct()
 
     private fun warnings(statuses: List<SpeakerStatus>): List<String> {
         val w = ArrayList<String>()
@@ -441,16 +457,21 @@ class PartyEngine(
                 w += "${s.displayName} gets Spotify directly from Android and is ${(-s.offsetFromPartyMs).toInt()} ms ahead of the party. It can't be delayed - in the output switcher, make the slowest speaker (or the phone) the active output."
             }
         }
+        val streaming = bluetoothPlaying(statuses)
+        if (streaming.isNotEmpty() && devices.mediaVolume() == 0f) {
+            val muted = statuses.firstOrNull { it.device.isSpotifyDirect }?.displayName ?: streaming.first()
+            w += "Media volume is at 0 on $muted, so it's silent. Turn it up with the volume keys."
+        }
         // Dual audio mode doesn't capture or delay anything; the Dual audio card explains what to do.
         if (devices.partyMode == PartyMode.DUAL_AUDIO && !capturing) return w
         val bt = statuses.count { it.device.kind == DeviceKind.BLUETOOTH || it.device.kind == DeviceKind.LE_AUDIO }
-        val standby = devices.standby.value
+        val standby = devices.standby.value.filter { it.name !in streaming }
         if (standby.isNotEmpty()) {
             val names = standby.joinToString { it.name }
             val playing = statuses.firstOrNull { it.device.isSpotifyDirect && it.device.kind == DeviceKind.BLUETOOTH }?.displayName
             w += "$names ${if (standby.size == 1) "is" else "are"} connected, but Android plays media to only one classic Bluetooth speaker at a time" +
                 (playing?.let { " (now $it)" } ?: "") + ". See \"Connected but not playing\" for ways to use both."
-        } else if (bt <= 1) {
+        } else if (bt <= 1 && streaming.size < 2) {
             w += "Only $bt Bluetooth audio output is available. Classic Bluetooth plays to one speaker at a time; LE Audio, USB and wired outputs can join it. See Help for details."
         }
         if (statuses.any { it.device.isSpotifyDirect } && statuses.any { it.device.isSpotifyDirect && it.directLagMs.isNaN() }) {

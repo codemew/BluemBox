@@ -1,13 +1,20 @@
 # Changelog
 
-## 1.2.1 (2026-12-20)
+## 1.2.1 (2026-12-25)
 
 ### Fixed
-- Dual audio steps pointed to the wrong panel. **Start party** opens Android's output switcher, which picks one
-  speaker at a time. Samsung's Dual audio tick boxes are in the quick panel's **Media output**, which apps can't open.
-  The card now says so and confirms when Android reports both speakers playing.
+- **Start party opened the wrong panel.** It showed Android's generic output switcher, which can only move the music
+  from one speaker to the other. It now opens Samsung's own **Media output** panel, where Dual audio is switched on by
+  ticking two speakers. If the phone doesn't let apps open that panel, the card gives the quick panel route instead.
+- **Two playing speakers were never recognised.** Android lists a single Bluetooth output even when Dual audio feeds
+  two speakers. BluemBox now asks the Bluetooth connection of each speaker whether it's streaming, and marks each one
+  as Playing or Connected.
 - A leftover "Party mode needs permission to capture audio" warning from BluemBox Sync no longer shows in Dual audio
-  mode, and it's cleared when switching to Dual audio.
+  mode.
+
+### Added
+- A warning when music plays while the media volume is at 0.
+- Diagnostics list the party mode, media volume, which speakers Bluetooth streams to, and which panel was opened.
 
 ## 1.2.0 (2026-12-20)
 

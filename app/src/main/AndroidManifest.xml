@@ -17,6 +17,8 @@
 
     <queries>
         <package android:name="com.spotify.music" />
+        <!-- Samsung "Media and devices": its Media output panel is where Dual audio is switched on -->
+        <package android:name="com.samsung.android.mdx.quickboard" />
     </queries>
 
     <application
